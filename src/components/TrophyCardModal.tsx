@@ -257,7 +257,6 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
   if (!isOpen || !currentCatch) return null;
 
   const env = currentCatch.environmentalSnapshot || {};
-  const isBait = currentCatch.isBait;
   const formattedDate = new Date(currentCatch.timestamp).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',

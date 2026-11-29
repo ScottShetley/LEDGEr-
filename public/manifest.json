@@ -64,13 +64,6 @@
       "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "Bait Spot Hub",
-      "short_name": "Bait",
-      "description": "View live bait catch and casting waypoints",
-      "url": "/?view=bait",
-      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
-    },
-    {
       "name": "Tactical Map",
       "short_name": "Map",
       "description": "Navigate river ledger with sonar depth overlays",

@@ -425,7 +425,7 @@ Answer:
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
                   <div className="font-bold text-amber-300 font-mono">Thermal Catch Heat Map ("HEAT: ON")</div>
                   <p className="text-slate-400 leading-relaxed">
-                    Tap the <strong className="text-amber-400">HEAT</strong> pill in the top-left of the Tactical Map to toggle the live thermal density overlay showing your hottest producing ledges and holes. Tap the sliders icon beside it to customize <strong className="text-white">Coverage</strong> (Norm / Wide / Ultra), <strong className="text-white">Connect Close Spots</strong> (interpolated river corridors), <strong className="text-white">Opacity</strong> (50% / 75% / 100%), <strong className="text-white">Show Waypoint Pins</strong>, and <strong className="text-white">Exclude Bait Logs</strong>.
+                    Tap the <strong className="text-amber-400">HEAT</strong> pill in the top-left of the Tactical Map to toggle the live thermal density overlay showing your hottest producing ledges and holes. Tap the sliders icon beside it to customize <strong className="text-white">Coverage</strong> (Norm / Wide / Ultra), <strong className="text-white">Connect Close Spots</strong> (interpolated river corridors), <strong className="text-white">Opacity</strong> (50% / 75% / 100%), and <strong className="text-white">Show Waypoint Pins</strong>.
                   </p>
                 </div>
 
@@ -1476,7 +1476,7 @@ Answer:
           </p>
 
           <p className="text-xs text-slate-400 max-w-md mx-auto">
-            Built for small-boat catfishermen, multi-species river explorers, and bait gatherers navigating moving water.
+            Built for small-boat catfishermen and multi-species river anglers navigating moving water.
           </p>
 
           <div className="pt-2 flex justify-center gap-3">

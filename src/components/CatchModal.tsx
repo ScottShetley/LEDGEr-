@@ -34,15 +34,11 @@ import {
   SpeciesCategory,
   BaitRigType,
   UnifiedPresentation,
-  BaitCollectionMethod,
-  BaitAbundance,
-  BaitSizeProfile,
   CurrentCondition,
   BottomStructure,
   WaterClarity,
   EnvironmentalSnapshot,
 } from '../types';
-import { isBaitSpecies } from '../utils/storage';
 import { normalizeBaitName } from '../utils/baitNormalizer';
 import { getLiveEnvironmentalSnapshot } from '../services/weatherAndWaterService';
 import { calculateSolunar } from '../utils/solunar';
@@ -60,7 +56,6 @@ interface CatchModalProps {
   onPickOnMap?: (currentCoords: { lat: number; lon: number }) => void;
   currentMode: FishingMode;
   initialCoords?: { lat: number; lon: number; accuracy?: number; source?: 'map' | 'gps' };
-  initialIsBait?: boolean;
   prefill?: {
     waterDepthFeet?: number;
     current?: CurrentCondition;
@@ -83,20 +78,6 @@ const CATFISH_SPECIES: SpeciesCategory[] = [
   'Freshwater Drum',
   'Gar',
   'Other',
-];
-
-// Dedicated Bait Species
-const BAIT_SPECIES: SpeciesCategory[] = [
-  'Skipjack Herring',
-  'Gizzard Shad',
-  'Threadfin Shad',
-  'Bluegill / Sunfish',
-  'Crappie (Black / White)',
-  'White Bass',
-  'Largemouth Bass',
-  'Carp (Common / Grass / Asian)',
-  'Mooneye / Goldeye',
-  'Asian / Silver Carp',
 ];
 
 // Catfish Baits
@@ -131,32 +112,6 @@ const UNIFIED_CATFISH_PRESENTATIONS: UnifiedPresentation[] = [
   'Anchored Bottom Spread',
 ];
 
-// Dedicated Bait Gathering Methods
-const BAIT_METHODS: BaitCollectionMethod[] = [
-  'Sabiki Rig / Jigs',
-  'Cast Net (8ft/10ft)',
-  'Dip Net / Scoop',
-  'Crankbait / Small Spoon',
-  'Worm & Small Hook (#6)',
-  'Umbrella / Drop Net',
-  'Snagging',
-  'Other / Custom',
-];
-
-const BAIT_ABUNDANCE_OPTIONS: BaitAbundance[] = [
-  'Abundant / Boiling',
-  'Steady Bites',
-  'Scattered / Slow',
-  'Hard to Find',
-];
-
-const BAIT_SIZE_OPTIONS: BaitSizeProfile[] = [
-  'Small (3-5 in)',
-  'Medium (6-8 in)',
-  'Jumbo / Tanker (9-14 in)',
-  'Mixed Sizes',
-];
-
 const CURRENT_OPTIONS: CurrentCondition[] = [
   'Slack',
   'Gentle',
@@ -183,11 +138,8 @@ export const CatchModal: React.FC<CatchModalProps> = ({
   onPickOnMap,
   currentMode,
   initialCoords,
-  initialIsBait = false,
   prefill,
 }) => {
-  // Log Type: catfish catch (bait gathering flow hidden for now)
-  const [logType, setLogType] = useState<'catfish' | 'bait'>('catfish');
   const [mode, setMode] = useState<FishingMode>(prefill?.mode ?? currentMode);
   const [lat, setLat] = useState<number>(initialCoords?.lat ?? 32.4610);
   const [lon, setLon] = useState<number>(initialCoords?.lon ?? -84.9877);
@@ -204,7 +156,7 @@ export const CatchModal: React.FC<CatchModalProps> = ({
 
   // Catfish Form Selections
   const [species, setSpecies] = useState<SpeciesCategory>(
-    prefill?.species ?? (initialIsBait ? 'Skipjack Herring' : 'Blue Catfish')
+    prefill?.species ?? 'Blue Catfish'
   );
   const [baitRig, setBaitRig] = useState<BaitRigType | string>(prefill?.baitRig ?? 'Cut Skipjack Head');
   const [customBait, setCustomBait] = useState('');
@@ -215,13 +167,6 @@ export const CatchModal: React.FC<CatchModalProps> = ({
   const [clarity, setClarity] = useState<WaterClarity>(prefill?.waterClarity ?? 'Muddy');
   const [weightLbs, setWeightLbs] = useState<string>('');
   const [lengthInches, setLengthInches] = useState<string>('');
-
-  // Bait Gathering Form Selections
-  const [baitMethod, setBaitMethod] = useState<BaitCollectionMethod>('Sabiki Rig / Jigs');
-  const [customBaitMethod, setCustomBaitMethod] = useState('');
-  const [baitAbundance, setBaitAbundance] = useState<BaitAbundance>('Abundant / Boiling');
-  const [baitSize, setBaitSize] = useState<BaitSizeProfile>('Medium (6-8 in)');
-  const [baitQuantityEstimate, setBaitQuantityEstimate] = useState<string>('25');
 
   const [notes, setNotes] = useState<string>('');
   const [photoUrl, setPhotoUrl] = useState<string>('');
@@ -288,19 +233,6 @@ export const CatchModal: React.FC<CatchModalProps> = ({
       if (prefill.species) setSpecies(prefill.species);
     }
   }, [prefill, isOpen]);
-
-  // Sync log type toggle with species list
-  useEffect(() => {
-    if (logType === 'bait') {
-      if (!isBaitSpecies(species)) {
-        setSpecies('Skipjack Herring');
-      }
-    } else {
-      if (isBaitSpecies(species)) {
-        setSpecies('Blue Catfish');
-      }
-    }
-  }, [logType]);
 
   // Lock GPS and fetch real-time atmospheric / river data on open
   useEffect(() => {
@@ -441,24 +373,8 @@ export const CatchModal: React.FC<CatchModalProps> = ({
   };
 
   const handleSave = async (isQuickPin: boolean = false) => {
-    const isBait = logType === 'bait' || isBaitSpecies(species);
-
-    let finalBaitRig = baitRig;
-    let finalPresentation = presentation;
-    let computedNotes = notes;
-
-    if (isBait) {
-      const finalMethod = baitMethod === 'Other / Custom' && customBaitMethod.trim()
-        ? customBaitMethod.trim()
-        : baitMethod;
-      finalBaitRig = `Method: ${finalMethod}`;
-      finalPresentation = `Gathering: ${finalMethod} (${baitAbundance}, ${baitSize})`;
-      const baitNoteDetail = `[Bait Recon: ${baitAbundance} | Size: ${baitSize} | Est: ${baitQuantityEstimate || 'N/A'}]`;
-      computedNotes = notes ? `${baitNoteDetail} ${notes}` : baitNoteDetail;
-    } else {
-      const enteredBait = baitRig === 'Custom' && customBait.trim() ? customBait.trim() : baitRig;
-      finalBaitRig = normalizeBaitName(enteredBait);
-    }
+    const enteredBait = baitRig === 'Custom' && customBait.trim() ? customBait.trim() : baitRig;
+    const finalBaitRig = normalizeBaitName(enteredBait);
 
     // NEVER overwrite map-picked, EXIF-extracted, manually-edited, or already-locked coordinates!
     let saveLat = lat;
@@ -484,21 +400,20 @@ export const CatchModal: React.FC<CatchModalProps> = ({
       accuracyMeters: saveAccuracy,
       mode,
       species,
-      isBait,
       baitRig: finalBaitRig,
-      presentation: finalPresentation,
+      presentation,
       waterDepthFeet: waterDepth,
       current,
       bottomStructure: structure,
       waterClarity: clarity,
-      weightLbs: !isBait && weightLbs ? parseFloat(weightLbs) : undefined,
+      weightLbs: weightLbs ? parseFloat(weightLbs) : undefined,
       lengthInches: lengthInches ? parseFloat(lengthInches) : undefined,
       photoUrl: photoUrl || undefined,
       photoRotation: photoRotation || undefined,
       isSynced: false, // Default to false for offline queue
       updatedAt: new Date().toISOString(),
       photoSizeBytes: photoBlob ? photoBlob.size : undefined,
-      notes: isQuickPin && !computedNotes ? '⚡ Quick Pin logged on the water (Edit later)' : computedNotes,
+      notes: isQuickPin && !notes ? '⚡ Quick Pin logged on the water (Edit later)' : notes,
       environmentalSnapshot: envSnapshot,
     };
 
@@ -520,12 +435,12 @@ export const CatchModal: React.FC<CatchModalProps> = ({
         {/* Modal Header */}
         <div className="p-3 sm:p-4 bg-slate-900 border-b border-slate-700 flex items-center justify-between gap-2 sticky top-0 z-10">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-            <div className={`p-2 rounded-xl border shrink-0 ${logType === 'bait' ? 'bg-[#84CC16]/20 text-[#84CC16] border-[#84CC16]/30' : 'bg-[#F97316]/20 text-[#F97316] border-[#F97316]/30'}`}>
-              {logType === 'bait' ? <Fish className="w-5 h-5" /> : <MapPin className="w-5 h-5" />}
+            <div className="p-2 rounded-xl border shrink-0 bg-[#F97316]/20 text-[#F97316] border-[#F97316]/30">
+              <MapPin className="w-5 h-5" />
             </div>
             <div className="min-w-0 flex-1">
               <h2 className="font-extrabold text-xs sm:text-base md:text-lg text-white uppercase tracking-wider font-mono flex flex-wrap items-center gap-1.5">
-                <span className="truncate">{logType === 'bait' ? 'LOG BAIT SPOT' : 'DROP PIN & LOG CATCH'}</span>
+                <span className="truncate">DROP PIN &amp; LOG CATCH</span>
                 {coordSource === 'map' && (
                   <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-[9px] font-bold font-mono tracking-normal shrink-0">
                     MAP SPOT
@@ -841,8 +756,6 @@ export const CatchModal: React.FC<CatchModalProps> = ({
         <div className="p-3 sm:p-5 overflow-y-auto space-y-4 flex-1">
           
           {/* ================= CATFISH CATCH WORKFLOW ================= */}
-          {logType === 'catfish' && (
-            <>
               {/* Section 1: Catfish Species Selection */}
               <div>
                 <label className="block text-xs font-mono uppercase font-bold text-slate-300 mb-2 flex items-center gap-1.5">
@@ -983,153 +896,6 @@ export const CatchModal: React.FC<CatchModalProps> = ({
                   />
                 </div>
               </div>
-            </>
-          )}
-
-          {/* ================= DEDICATED BAIT GATHERING WORKFLOW ================= */}
-          {logType === 'bait' && (
-            <>
-              {/* Section 1: Bait Species Selection */}
-              <div>
-                <label className="block text-xs font-mono uppercase font-bold text-[#84CC16] mb-2 flex items-center gap-1.5">
-                  <Fish className="w-3.5 h-3.5 text-[#84CC16]" />
-                  <span>1. Target Baitfish Species</span>
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 sm:gap-2">
-                  {BAIT_SPECIES.map(sp => {
-                    const isSelected = species === sp;
-                    return (
-                      <button
-                        key={sp}
-                        type="button"
-                        onClick={() => setSpecies(sp)}
-                        className={`p-2.5 sm:p-3 rounded-xl border text-left font-bold text-xs sm:text-sm transition-all flex items-center justify-between min-h-[44px] cursor-pointer ${
-                          isSelected
-                            ? 'bg-[#84CC16] text-slate-950 border-lime-300 shadow-md font-black scale-[1.02]'
-                            : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'
-                        }`}
-                      >
-                        <span>{sp}</span>
-                        {isSelected && <Check className="w-4 h-4 text-slate-950 stroke-[3]" />}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* State DNR Regulation Warning for Bass when gathering bait */}
-                {species === 'Largemouth Bass' && (
-                  <div className="mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-200 text-xs font-mono flex items-start gap-2.5 shadow-sm">
-                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-bold text-amber-300 block mb-0.5 uppercase tracking-wider text-[11px]">
-                        State DNR Regulation Advisory
-                      </span>
-                      <span className="text-[11px] leading-relaxed text-amber-200/90">
-                        Always check your state&apos;s Department of Natural Resources (DNR) or Wildlife Commission regulations before harvesting or keeping Largemouth Bass as bait. Most states prohibit using black bass species as bait, require minimum size limits, or restrict cast-netting gamefish.
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Section 2: Dedicated Bait Gathering Method (Sabiki, Cast Net, etc.) */}
-              <div>
-                <label className="block text-xs font-mono uppercase font-bold text-slate-300 mb-2 flex items-center gap-1.5">
-                  <Sliders className="w-3.5 h-3.5 text-[#84CC16]" />
-                  <span>2. Bait Gathering Method</span>
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2">
-                  {BAIT_METHODS.map(method => {
-                    const isSelected = baitMethod === method;
-                    return (
-                      <button
-                        key={method}
-                        type="button"
-                        onClick={() => setBaitMethod(method)}
-                        className={`p-2.5 rounded-xl border text-center font-bold text-xs transition-all min-h-[44px] flex items-center justify-center cursor-pointer ${
-                          isSelected
-                            ? 'bg-[#84CC16] text-slate-950 border-lime-300 shadow-md font-black'
-                            : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700'
-                        }`}
-                      >
-                        {method}
-                      </button>
-                    );
-                  })}
-                </div>
-                {baitMethod === 'Other / Custom' && (
-                  <input
-                    type="text"
-                    value={customBaitMethod}
-                    onChange={(e) => setCustomBaitMethod(e.target.value)}
-                    placeholder="Enter custom bait catching method..."
-                    className="mt-2 w-full p-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono text-white focus:border-lime-500 outline-none"
-                  />
-                )}
-              </div>
-
-              {/* Section 3: Bait Abundance & Size Profile */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-mono uppercase font-bold text-slate-300 mb-1.5">
-                    Bait Activity / Abundance
-                  </label>
-                  <div className="grid grid-cols-2 gap-1">
-                    {BAIT_ABUNDANCE_OPTIONS.map(ab => (
-                      <button
-                        key={ab}
-                        type="button"
-                        onClick={() => setBaitAbundance(ab)}
-                        className={`p-2 rounded-lg text-center font-bold text-[11px] border transition min-h-[40px] flex items-center justify-center cursor-pointer ${
-                          baitAbundance === ab
-                            ? 'bg-[#84CC16] text-slate-950 border-lime-300 font-black'
-                            : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700'
-                        }`}
-                      >
-                        {ab}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-mono uppercase font-bold text-slate-300 mb-1.5">
-                    Bait Size Class
-                  </label>
-                  <div className="grid grid-cols-2 gap-1">
-                    {BAIT_SIZE_OPTIONS.map(sz => (
-                      <button
-                        key={sz}
-                        type="button"
-                        onClick={() => setBaitSize(sz)}
-                        className={`p-2 rounded-lg text-center font-bold text-[11px] border transition min-h-[40px] flex items-center justify-center cursor-pointer ${
-                          baitSize === sz
-                            ? 'bg-sky-500 text-slate-950 border-sky-300 font-black'
-                            : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700'
-                        }`}
-                      >
-                        {sz}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Section 4: Estimated Count Caught / Seen */}
-              <div>
-                <label className="block text-xs font-mono uppercase font-bold text-slate-400 mb-1">
-                  Estimated Quantity in Livewell / In Area
-                </label>
-                <input
-                  type="text"
-                  value={baitQuantityEstimate}
-                  onChange={(e) => setBaitQuantityEstimate(e.target.value)}
-                  placeholder="e.g. 25-30 live tanked"
-                  className="w-full p-2.5 rounded-lg bg-slate-950 border border-slate-700 text-sm font-mono text-white focus:border-lime-500 outline-none"
-                />
-              </div>
-            </>
-          )}
 
           {/* ================= COMMON WATER HABITAT & DEPTH ================= */}
           {/* Water Depth Slider & Presets */}
@@ -1351,7 +1117,7 @@ export const CatchModal: React.FC<CatchModalProps> = ({
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder={logType === 'bait' ? 'e.g. Sabiki jigs on 1/4oz sinker near dam boil eddy. Hit within 5 feet of surface.' : 'e.g. Hit instantly on the current seam edge near timber. Heavy head thumps.'}
+              placeholder="e.g. Hit instantly on the current seam edge near timber. Heavy head thumps."
               className="w-full p-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-mono text-white focus:border-orange-500 outline-none resize-none"
             />
           </div>
@@ -1373,14 +1139,10 @@ export const CatchModal: React.FC<CatchModalProps> = ({
             type="button"
             id="save-full-catch-log-btn"
             onClick={() => handleSave(false)}
-            className={`w-full sm:flex-1 px-6 py-3 rounded-xl font-black text-sm sm:text-base font-mono uppercase tracking-wider shadow-lg transition flex items-center justify-center gap-2 min-h-[48px] cursor-pointer ${
-              logType === 'bait'
-                ? 'bg-[#84CC16] hover:bg-lime-400 text-slate-950 border border-lime-300'
-                : 'bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white border border-orange-400/50'
-            }`}
+            className="w-full sm:flex-1 px-6 py-3 rounded-xl font-black text-sm sm:text-base font-mono uppercase tracking-wider shadow-lg transition flex items-center justify-center gap-2 min-h-[48px] cursor-pointer bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-500 hover:to-amber-500 text-white border border-orange-400/50"
           >
             <Check className="w-5 h-5 stroke-[3]" />
-            <span>{logType === 'bait' ? 'SAVE BAIT SPOT LOG' : 'SAVE FULL CATCH LOG'}</span>
+            <span>SAVE FULL CATCH LOG</span>
           </button>
         </div>
 

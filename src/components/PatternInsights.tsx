@@ -128,10 +128,9 @@ export const PatternInsights: React.FC<PatternInsightsProps> = ({
     }
   };
 
-  // Exclude bait gathering entries so analytics focus strictly on gamefish catches
-  const activeCatches = useMemo(() => catches.filter(c => !c.isBait), [catches]);
+  const activeCatches = catches;
 
-  // Determine species counts across non-bait catches
+  // Determine species counts across logged catches
   const speciesCounts = useMemo(() => {
     const counts: Record<string, number> = {
       all: activeCatches.length,

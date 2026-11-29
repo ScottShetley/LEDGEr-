@@ -34,7 +34,6 @@ import {
   saveLastKnownLocation,
   getLastMapCamera,
   saveLastMapCamera,
-  isBaitSpecies,
 } from '../utils/storage';
 import { HeatmapOverlay, HeatPoint } from '../utils/heatmapOverlay';
 
@@ -133,13 +132,6 @@ export const MapView: React.FC<MapViewProps> = ({
       return localStorage.getItem('ledger_heatmap_connect') !== 'false';
     } catch {
       return true;
-    }
-  });
-  const [excludeBaitOnHeat, setExcludeBaitOnHeat] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('ledger_heatmap_exclude_bait') === 'true';
-    } catch {
-      return false;
     }
   });
   const heatmapLayerRef = useRef<HeatmapOverlay | null>(null);
@@ -247,21 +239,17 @@ export const MapView: React.FC<MapViewProps> = ({
   }, [showCoverageCircle, bankedInfo]);
 
   // Determine marker color by species
-  const getSpeciesColor = (species: string, isBait: boolean) => {
-    if (isBait) return '#84CC16'; // Chartreuse Lime
+  const getSpeciesColor = (species: string) => {
     if (species.includes('Blue Catfish')) return '#3B82F6'; // Blue
     if (species.includes('Flathead')) return '#F97316'; // Orange / Amber
     if (species.includes('Channel')) return '#14B8A6'; // Teal
     if (species.includes('Bullhead')) return '#A855F7'; // Purple
-    if (species.includes('Skipjack') || species.includes('Shad') || species.includes('Bluegill')) return '#84CC16';
     return '#94A3B8';
   };
 
-  // Filter catches according to filterState (strictly catfish catches while bait is hidden)
+  // Filter catches according to filterState
   const filteredCatches = useMemo(() => {
     return catches.filter(c => {
-      // Hide bait spots from tactical map to prevent pollution
-      if (c.isBait) return false;
       if (filterState.mode !== 'all' && c.mode !== filterState.mode) return false;
       if (filterState.species.length > 0 && !filterState.species.includes(c.species)) return false;
       if (filterState.baitType.length > 0 && !filterState.baitType.includes(c.baitRig)) return false;
@@ -298,10 +286,6 @@ export const MapView: React.FC<MapViewProps> = ({
   const heatmapPoints = useMemo<HeatPoint[]>(() => {
     return filteredCatches
       .filter(c => typeof c.lat === 'number' && typeof c.lon === 'number' && !isNaN(c.lat) && !isNaN(c.lon))
-      .filter(c => {
-        if (!excludeBaitOnHeat) return true;
-        return !c.isBait && !isBaitSpecies(c.species);
-      })
       .map(c => ({
         lat: c.lat,
         lon: c.lon,
@@ -309,12 +293,6 @@ export const MapView: React.FC<MapViewProps> = ({
           ? Math.min(1.0, 0.75 + Math.min(c.weightLbs, 80) / 320)
           : 0.8,
       }));
-  }, [filteredCatches, excludeBaitOnHeat]);
-
-  const totalHeatBaitCount = useMemo(() => {
-    return filteredCatches.filter(
-      c => typeof c.lat === 'number' && typeof c.lon === 'number' && !isNaN(c.lat) && !isNaN(c.lon) && (c.isBait || isBaitSpecies(c.species))
-    ).length;
   }, [filteredCatches]);
 
   // Compute pixel radius based on spread setting (reduced by another 10%)
@@ -745,17 +723,13 @@ export const MapView: React.FC<MapViewProps> = ({
 
       if (isMulti) {
         // Multi-Pin Cluster Badge Marker
-        const hasBait = group.catches.some(c => c.isBait);
-        const hasPredator = group.catches.some(c => !c.isBait);
         const count = group.catches.length;
 
         const clusterIcon = L.divIcon({
           className: 'tactical-cluster-marker',
           html: `
             <div class="relative flex items-center justify-center cursor-pointer active:scale-95 transition-transform">
-              <div class="w-9 h-9 rounded-full bg-[#1E293B] border-2 ${
-                hasBait && hasPredator ? 'border-[#84CC16]' : hasBait ? 'border-[#84CC16]' : 'border-[#F97316]'
-              } shadow-[0_0_12px_rgba(0,0,0,0.8)] flex items-center justify-center text-white font-mono font-black text-xs">
+              <div class="w-9 h-9 rounded-full bg-[#1E293B] border-2 border-[#F97316] shadow-[0_0_12px_rgba(0,0,0,0.8)] flex items-center justify-center text-white font-mono font-black text-xs">
                 ${count}
               </div>
               <span class="absolute -bottom-4 text-[9px] font-bold text-white bg-slate-950/90 px-1.5 py-0.2 rounded border border-slate-700 whitespace-nowrap shadow">
@@ -783,7 +757,7 @@ export const MapView: React.FC<MapViewProps> = ({
       } else {
         // Single Individual Catch Pin
         const catchLog = group.catches[0];
-        const color = getSpeciesColor(catchLog.species, catchLog.isBait);
+        const color = getSpeciesColor(catchLog.species);
         const isSelected = selectedCatch?.id === catchLog.id;
         const isBeingMoved = locationPicker?.mode === 'reposition_catch' && locationPicker.catchId === catchLog.id;
         const weightDisplay = catchLog.weightLbs ? `${catchLog.weightLbs}lb` : '';
@@ -883,7 +857,7 @@ export const MapView: React.FC<MapViewProps> = ({
     }
   };
 
-  const activeFiltersCount = (filterState.species.length > 0 ? 1 : 0) + (filterState.mode !== 'all' ? 1 : 0) + (filterState.onlyBait ? 1 : 0);
+  const activeFiltersCount = (filterState.species.length > 0 ? 1 : 0) + (filterState.mode !== 'all' ? 1 : 0);
 
   return (
     <div id="tactical-map-view" className="relative flex-1 w-full h-full min-h-0 bg-slate-950 overflow-hidden isolate select-none touch-manipulation z-0">
@@ -1386,46 +1360,20 @@ export const MapView: React.FC<MapViewProps> = ({
                 </button>
 
                 {showHeatMap && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = !excludeBaitOnHeat;
-                        setExcludeBaitOnHeat(next);
-                        try {
-                          localStorage.setItem('ledger_heatmap_exclude_bait', String(next));
-                        } catch {
-                          // ignore
-                        }
-                      }}
-                      className={`w-full text-left pl-6 pr-2.5 py-1.5 rounded-lg flex items-center justify-between transition cursor-pointer text-[11px] ${
-                        excludeBaitOnHeat ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30 font-semibold' : 'text-slate-300 hover:bg-slate-800'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <Fish className={`w-3 h-3 ${excludeBaitOnHeat ? 'text-amber-400' : 'text-slate-400'}`} />
-                        <span>Exclude Bait Logs</span>
-                      </div>
-                      <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${excludeBaitOnHeat ? 'bg-amber-500 text-slate-950 font-black' : 'bg-slate-800 text-slate-400'}`}>
-                        {excludeBaitOnHeat ? 'ON' : 'OFF'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowHeatMapSettings(true);
-                        setShowLayerMenu(false);
-                      }}
-                      className="w-full text-left pl-6 pr-2.5 py-1.5 rounded-lg flex items-center justify-between transition cursor-pointer text-[11px] text-slate-300 hover:bg-slate-800"
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <SlidersHorizontal className="w-3 h-3 text-orange-400" />
-                        <span>Adjust Heat Settings</span>
-                      </div>
-                      <span className="text-[10px] text-amber-400 font-bold">⚙️</span>
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHeatMapSettings(true);
+                      setShowLayerMenu(false);
+                    }}
+                    className="w-full text-left pl-6 pr-2.5 py-1.5 rounded-lg flex items-center justify-between transition cursor-pointer text-[11px] text-slate-300 hover:bg-slate-800"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <SlidersHorizontal className="w-3 h-3 text-orange-400" />
+                      <span>Adjust Heat Settings</span>
+                    </div>
+                    <span className="text-[10px] text-amber-400 font-bold">⚙️</span>
+                  </button>
                 )}
               </div>
             </div>
@@ -1477,7 +1425,7 @@ export const MapView: React.FC<MapViewProps> = ({
             </div>
             <div className="flex items-center gap-1.5">
               <span className="text-[10px] text-amber-400 font-bold px-1.5 py-0.5 bg-amber-500/10 rounded border border-amber-500/20">
-                {heatmapPoints.length} {excludeBaitOnHeat ? 'CATFISH' : 'SPOTS'}
+                {heatmapPoints.length} SPOTS
               </span>
               <button
                 type="button"
@@ -1502,32 +1450,6 @@ export const MapView: React.FC<MapViewProps> = ({
 
           {/* Heat Map Controls */}
           <div className="mt-2.5 pt-2 border-t border-slate-800 space-y-2 text-[10px]">
-            {/* Exclude Bait Spots Toggle */}
-            <label className="flex items-center justify-between cursor-pointer select-none text-slate-300 hover:text-white p-1.5 rounded-lg bg-slate-900/80 border border-slate-800 transition">
-              <div className="flex items-center gap-1.5">
-                <Fish className={`w-3.5 h-3.5 ${excludeBaitOnHeat ? 'text-amber-400' : 'text-slate-400'}`} />
-                <span className="font-semibold">Exclude Bait Logs</span>
-                {totalHeatBaitCount > 0 && (
-                  <span className="text-[9px] text-slate-400">({totalHeatBaitCount})</span>
-                )}
-              </div>
-              <input
-                type="checkbox"
-                id="heatmap-exclude-bait-hud-checkbox"
-                checked={excludeBaitOnHeat}
-                onChange={(e) => {
-                  const val = e.target.checked;
-                  setExcludeBaitOnHeat(val);
-                  try {
-                    localStorage.setItem('ledger_heatmap_exclude_bait', String(val));
-                  } catch {
-                    // ignore
-                  }
-                }}
-                className="rounded accent-orange-500 w-3.5 h-3.5 cursor-pointer"
-              />
-            </label>
-
             {/* Thermal Spread / Coverage radius */}
             <div className="flex items-center justify-between gap-1">
               <span className="text-slate-400">Coverage:</span>
@@ -1715,7 +1637,7 @@ export const MapView: React.FC<MapViewProps> = ({
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
                     className="w-3 h-3 rounded-full shrink-0 shadow-sm"
-                    style={{ backgroundColor: getSpeciesColor(catchLog.species, catchLog.isBait) }}
+                    style={{ backgroundColor: getSpeciesColor(catchLog.species) }}
                   />
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
@@ -1778,7 +1700,7 @@ export const MapView: React.FC<MapViewProps> = ({
           <div>
             <label className="text-[10px] text-slate-400 uppercase font-bold block mb-1">Target Species</label>
             <div className="flex flex-wrap gap-1">
-              {['Blue Catfish', 'Flathead Catfish', 'Channel Catfish', 'Skipjack Herring', 'Gizzard Shad'].map(sp => {
+              {['Blue Catfish', 'Flathead Catfish', 'Channel Catfish', 'Bullhead', 'Freshwater Drum', 'Gar'].map(sp => {
                 const isSelected = filterState.species.includes(sp);
                 return (
                   <button
@@ -1812,7 +1734,6 @@ export const MapView: React.FC<MapViewProps> = ({
                 baitType: [],
                 mode: 'all',
                 dateRange: 'all',
-                onlyBait: false,
                 minWeightLbs: 0,
                 searchQuery: '',
               })}

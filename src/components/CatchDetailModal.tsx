@@ -29,13 +29,11 @@ import {
   SpeciesCategory,
   BaitRigType,
   UnifiedPresentation,
-  BaitCollectionMethod,
   CurrentCondition,
   BottomStructure,
   WaterClarity,
 } from '../types';
 import { getSafeCurrentPosition } from '../utils/geolocation';
-import { isBaitSpecies } from '../utils/storage';
 import { compressImageUnder500KB } from '../utils/imageCompressor';
 import { extractPhotoExif, PhotoExifData } from '../utils/exifExtractor';
 import { offlineSyncService } from '../services/offlineSyncService';
@@ -59,19 +57,6 @@ const CATFISH_SPECIES: SpeciesCategory[] = [
   'Freshwater Drum',
   'Gar',
   'Other',
-];
-
-const BAIT_SPECIES: SpeciesCategory[] = [
-  'Skipjack Herring',
-  'Gizzard Shad',
-  'Threadfin Shad',
-  'Bluegill / Sunfish',
-  'Crappie (Black / White)',
-  'White Bass',
-  'Largemouth Bass',
-  'Carp (Common / Grass / Asian)',
-  'Mooneye / Goldeye',
-  'Asian / Silver Carp',
 ];
 
 const CATFISH_BAIT_OPTIONS: BaitRigType[] = [
@@ -102,17 +87,6 @@ const UNIFIED_CATFISH_PRESENTATIONS: UnifiedPresentation[] = [
   '3-Way Swivel Drop Rig',
   'Slip Bobber / Float',
   'Anchored Bottom Spread',
-];
-
-const BAIT_METHODS: BaitCollectionMethod[] = [
-  'Sabiki Rig / Jigs',
-  'Cast Net (8ft/10ft)',
-  'Dip Net / Scoop',
-  'Crankbait / Small Spoon',
-  'Worm & Small Hook (#6)',
-  'Umbrella / Drop Net',
-  'Snagging',
-  'Other / Custom',
 ];
 
 const CURRENT_OPTIONS: CurrentCondition[] = [
@@ -159,7 +133,6 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
 
   // Fish Identity, Measurements, Mode & Date/Time state
   const [editSpecies, setEditSpecies] = useState<SpeciesCategory>(catchLog?.species || 'Blue Catfish');
-  const [showBaitSpeciesPicker, setShowBaitSpeciesPicker] = useState(false);
   const [editMode, setEditMode] = useState<FishingMode>(catchLog?.mode || 'boat');
   const [editDateTime, setEditDateTime] = useState<string>(
     catchLog ? toLocalDateTimeInputValue(catchLog.timestamp) : ''
@@ -204,7 +177,6 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
 
   const syncFormFieldsFromCatch = (log: CatchLog) => {
     setEditSpecies(log.species);
-    setShowBaitSpeciesPicker(BAIT_SPECIES.includes(log.species));
     setEditMode(log.mode);
     setEditDateTime(toLocalDateTimeInputValue(log.timestamp));
     setEditWeight(log.weightLbs != null ? String(log.weightLbs) : '');
@@ -269,11 +241,9 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
   if (!catchLog) return null;
 
   const env = catchLog.environmentalSnapshot;
-  const isBait = catchLog.isBait;
 
   const openIdentityEditor = () => {
     setEditSpecies(catchLog.species);
-    setShowBaitSpeciesPicker(BAIT_SPECIES.includes(catchLog.species));
     setEditMode(catchLog.mode);
     setEditDateTime(toLocalDateTimeInputValue(catchLog.timestamp));
     setEditWeight(catchLog.weightLbs != null ? String(catchLog.weightLbs) : '');
@@ -289,7 +259,6 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
 
     onUpdate(catchLog.id, {
       species: editSpecies,
-      isBait: isBaitSpecies(editSpecies),
       mode: editMode,
       timestamp: validTs,
       weightLbs: parsedWeight !== undefined && !isNaN(parsedWeight) ? parsedWeight : undefined,
@@ -430,9 +399,7 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
     showToastMessage('GPS coordinates updated & map pin repositioned');
   };
 
-  const presentationOptions = isBait
-    ? [...BAIT_METHODS, ...UNIFIED_CATFISH_PRESENTATIONS]
-    : UNIFIED_CATFISH_PRESENTATIONS;
+  const presentationOptions = UNIFIED_CATFISH_PRESENTATIONS;
 
   return (
     <div
@@ -454,13 +421,7 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
         {/* Header */}
         <div className="p-4 bg-slate-950 border-b border-slate-800 flex items-start justify-between gap-2">
           <div className="flex items-start gap-3 min-w-0">
-            <div
-              className={`p-2.5 rounded-xl border shrink-0 ${
-                isBait
-                  ? 'bg-lime-500/20 text-lime-400 border-lime-500/40'
-                  : 'bg-orange-500/20 text-orange-400 border-orange-500/40'
-              }`}
-            >
+            <div className="p-2.5 rounded-xl border shrink-0 bg-orange-500/20 text-orange-400 border-orange-500/40">
               <MapPin className="w-5 h-5" />
             </div>
             <div className="min-w-0">
@@ -592,13 +553,6 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
                   <Fish className="w-4 h-4" />
                   Edit Fish Identity, Size &amp; Time
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setShowBaitSpeciesPicker(!showBaitSpeciesPicker)}
-                  className="text-[10px] text-sky-400 hover:text-sky-300 underline cursor-pointer"
-                >
-                  {showBaitSpeciesPicker ? 'Hide Bait Species' : 'Show Bait Species'}
-                </button>
               </div>
 
               {/* Species Quick-Select Chips */}
@@ -622,29 +576,6 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
                     </button>
                   ))}
                 </div>
-                {showBaitSpeciesPicker && (
-                  <div className="pt-1.5 space-y-1">
-                    <span className="text-[10px] text-lime-400 uppercase font-bold block">
-                      Bait &amp; Forage Species
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {BAIT_SPECIES.map((sp) => (
-                        <button
-                          key={sp}
-                          type="button"
-                          onClick={() => setEditSpecies(sp)}
-                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                            editSpecies === sp
-                              ? 'bg-lime-500 text-slate-950 border-lime-400 shadow'
-                              : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'
-                          }`}
-                        >
-                          {sp}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
 
               {/* Weight & Length */}

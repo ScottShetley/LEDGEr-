@@ -440,7 +440,6 @@ export async function uploadCatchToFirestore(userId: string, catchLog: CatchLog)
     accuracyMeters: catchLog.accuracyMeters != null ? Number(catchLog.accuracyMeters) : null,
     mode: catchLog.mode || 'boat',
     species: catchLog.species || 'Other',
-    isBait: Boolean(catchLog.isBait),
     baitRig: catchLog.baitRig || '',
     presentation: catchLog.presentation || '',
     waterDepthFeet: catchLog.waterDepthFeet != null ? Number(catchLog.waterDepthFeet) : null,

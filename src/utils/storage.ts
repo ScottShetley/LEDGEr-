@@ -87,22 +87,6 @@ export function saveLastKnownLocation(lat: number, lon: number, zoom?: number): 
 
 export const SAMPLE_CATCHES: CatchLog[] = [];
 
-export function isBaitSpecies(species: string): boolean {
-  const s = species.toLowerCase();
-  return (
-    s.includes('skipjack') ||
-    s.includes('shad') ||
-    s.includes('bluegill') ||
-    s.includes('sunfish') ||
-    s.includes('mooneye') ||
-    s.includes('goldeye') ||
-    s.includes('carp') ||
-    s.includes('crappie') ||
-    s.includes('bass') ||
-    s.includes('bait')
-  );
-}
-
 export function purgeTestCatches(): CatchLog[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -132,7 +116,7 @@ export function loadCatches(): CatchLog[] {
       return parsed
         .filter((c: CatchLog) => !c.id.startsWith('sample-'))
         .map((c: CatchLog) => {
-          if (!c.isBait && c.baitRig) {
+          if (c.baitRig) {
             const normalized = normalizeBaitName(c.baitRig);
             if (normalized !== c.baitRig) {
               return { ...c, baitRig: normalized };
@@ -168,7 +152,7 @@ export function saveCatches(catches: CatchLog[]): void {
 export function addCatch(item: CatchLog, photoBlob?: Blob | null): CatchLog[] {
   const normalizedItem: CatchLog = {
     ...item,
-    baitRig: !item.isBait && item.baitRig ? normalizeBaitName(item.baitRig) : item.baitRig,
+    baitRig: item.baitRig ? normalizeBaitName(item.baitRig) : item.baitRig,
   };
   saveCatchToIndexedDB(normalizedItem, photoBlob).catch((e) => {
     console.warn('Could not save single catch to IndexedDB:', e);
@@ -184,7 +168,7 @@ export async function updateCatch(
   const sanitizedUpdates: Partial<CatchLog> = {
     ...updates,
     updatedAt: updates.updatedAt || new Date().toISOString(),
-    ...(updates.baitRig && !updates.isBait
+    ...(updates.baitRig
       ? { baitRig: normalizeBaitName(updates.baitRig) }
       : {}),
   };
@@ -299,7 +283,6 @@ export function exportCatchesToCsv(catches: CatchLog[]): void {
     'GPS_Accuracy_Meters',
     'Mode',
     'Species',
-    'Is_Bait',
     'Weight_Lbs',
     'Length_Inches',
     'Bait_Rig',
@@ -339,7 +322,6 @@ export function exportCatchesToCsv(catches: CatchLog[]): void {
     escapeCsv(c.accuracyMeters ?? ''),
     escapeCsv(c.mode),
     escapeCsv(c.species),
-    escapeCsv(c.isBait ? 'YES' : 'NO'),
     escapeCsv(c.weightLbs ?? ''),
     escapeCsv(c.lengthInches ?? ''),
     escapeCsv(c.baitRig),

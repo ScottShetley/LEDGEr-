@@ -40,7 +40,6 @@ import { MapView, MapLocationPickerState } from './components/MapView';
 import { CatchModal } from './components/CatchModal';
 import { CatchDetailModal } from './components/CatchDetailModal';
 import { TrophyCardModal } from './components/TrophyCardModal';
-import { BaitSpotHub } from './components/BaitSpotHub';
 import { LogTable } from './components/LogTable';
 import { PatternInsights } from './components/PatternInsights';
 import { SettingsView } from './components/SettingsView';
@@ -57,7 +56,7 @@ export default function App() {
   const [catches, setCatches] = useState<CatchLog[]>(loadCatches());
   
   // Navigation View & Map Target Focus
-  const [activeView, setActiveView] = useState<'map' | 'bait' | 'logs' | 'insights' | 'settings'>('map');
+  const [activeView, setActiveView] = useState<'map' | 'logs' | 'insights' | 'settings'>('map');
   const [mapFocusTarget, setMapFocusTarget] = useState<{ lat: number; lon: number; zoom?: number } | null>(null);
 
   // Modals & State
@@ -65,7 +64,6 @@ export default function App() {
   const [catchModalInitialCoords, setCatchModalInitialCoords] = useState<
     { lat: number; lon: number; accuracy?: number; source?: 'map' | 'gps' } | undefined
   >();
-  const [catchModalIsBait, setCatchModalIsBait] = useState(false);
   const [catchModalPrefill, setCatchModalPrefill] = useState<any | undefined>(undefined);
   const [selectedCatch, setSelectedCatch] = useState<CatchLog | null>(null);
   const [trophyCardCatch, setTrophyCardCatch] = useState<CatchLog | null>(null);
@@ -268,7 +266,6 @@ export default function App() {
     baitType: [],
     mode: 'all',
     dateRange: 'all',
-    onlyBait: false,
     minWeightLbs: 0,
     searchQuery: '',
   });
@@ -610,10 +607,8 @@ export default function App() {
   // Open Rapid Catch Logging Modal
   const handleTriggerDropPin = (
     coords?: { lat: number; lon: number },
-    isBait: boolean = false,
     prefillData?: any
   ) => {
-    setCatchModalIsBait(isBait);
     setCatchModalPrefill(prefillData);
     const hasFreshLiveGps = Boolean(
       gpsState.status === 'locked' &&
@@ -701,7 +696,6 @@ export default function App() {
 
   // Log Successive Fish at an established waypoint/spot
   const handleLogAnotherAtSpot = (sourceCatch: CatchLog) => {
-    setCatchModalIsBait(sourceCatch.isBait);
     setCatchModalInitialCoords({
       lat: sourceCatch.lat,
       lon: sourceCatch.lon,
@@ -731,7 +725,6 @@ export default function App() {
     bottomStructure?: any;
     current?: any;
   }) => {
-    setCatchModalIsBait(false);
     const hasFreshLiveGps = Boolean(
       gpsState.status === 'locked' &&
         gpsState.isLiveFix &&
@@ -768,7 +761,7 @@ export default function App() {
         onRefreshGps={startGpsWatch}
         activeView={activeView}
         onViewChange={setActiveView}
-        onLogCatchClick={() => handleTriggerDropPin(undefined, false)}
+        onLogCatchClick={() => handleTriggerDropPin()}
         onDropPinClick={() => handleTriggerDropPin()}
         onOpenInstallModal={() => setIsInstallModalOpen(true)}
         isStandalone={isStandalone}
@@ -923,7 +916,6 @@ export default function App() {
           onPickOnMap={handlePickLocationForNewCatch}
           currentMode={mode}
           initialCoords={catchModalInitialCoords}
-          initialIsBait={catchModalIsBait}
           prefill={catchModalPrefill}
         />
       )}

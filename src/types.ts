@@ -1,20 +1,10 @@
 export type FishingMode = 'boat' | 'bank';
 
-export type SpeciesCategory = 
+export type SpeciesCategory =
   | 'Blue Catfish'
   | 'Flathead Catfish'
   | 'Channel Catfish'
   | 'Bullhead'
-  | 'Skipjack Herring'
-  | 'Gizzard Shad'
-  | 'Threadfin Shad'
-  | 'Bluegill / Sunfish'
-  | 'Crappie (Black / White)'
-  | 'White Bass'
-  | 'Largemouth Bass'
-  | 'Carp (Common / Grass / Asian)'
-  | 'Mooneye / Goldeye'
-  | 'Asian / Silver Carp'
   | 'Gar'
   | 'Freshwater Drum'
   | 'Other';
@@ -47,29 +37,6 @@ export type UnifiedPresentation =
   | '3-Way Swivel Drop Rig'
   | 'Slip Bobber / Float'
   | 'Anchored Bottom Spread';
-
-// Dedicated Bait Gathering Methods
-export type BaitCollectionMethod =
-  | 'Sabiki Rig / Jigs'
-  | 'Cast Net (8ft/10ft)'
-  | 'Dip Net / Scoop'
-  | 'Crankbait / Small Spoon'
-  | 'Worm & Small Hook (#6)'
-  | 'Umbrella / Drop Net'
-  | 'Snagging'
-  | 'Other / Custom';
-
-export type BaitAbundance =
-  | 'Abundant / Boiling'
-  | 'Steady Bites'
-  | 'Scattered / Slow'
-  | 'Hard to Find';
-
-export type BaitSizeProfile =
-  | 'Small (3-5 in)'
-  | 'Medium (6-8 in)'
-  | 'Jumbo / Tanker (9-14 in)'
-  | 'Mixed Sizes';
 
 export type CurrentCondition =
   | 'Slack'
@@ -144,7 +111,6 @@ export interface CatchLog {
   accuracyMeters?: number;
   mode: FishingMode;
   species: SpeciesCategory;
-  isBait: boolean;
   baitRig: BaitRigType | string;
   presentation: string;
   waterDepthFeet: number;
@@ -195,7 +161,6 @@ export interface MapFilterState {
   baitType: string[];
   mode: 'all' | 'boat' | 'bank';
   dateRange: 'all' | 'today' | '7days' | '30days' | 'thisYear';
-  onlyBait: boolean;
   minWeightLbs: number;
   searchQuery: string;
 }

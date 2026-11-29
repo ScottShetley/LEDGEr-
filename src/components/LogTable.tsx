@@ -41,41 +41,8 @@ interface LogTableProps {
   onLogAnother?: (log: CatchLog) => void;
 }
 
-// Helper to cleanly extract structured bait info from notes or fields
-function parseBaitDetails(log: CatchLog) {
-  let method = log.baitRig?.replace(/^Method:\s*/i, '') || 'Gathering';
-  let abundance = '';
-  let size = '';
-  let estCount = '';
-
-  if (log.notes) {
-    const match = log.notes.match(/\[Bait Recon:\s*([^|]+)\s*\|\s*Size:\s*([^|]+)\s*\|\s*Est:\s*([^\]]+)\]/i);
-    if (match) {
-      abundance = match[1].trim();
-      size = match[2].trim();
-      estCount = match[3].trim();
-    }
-  }
-
-  if (!abundance && log.presentation) {
-    const presMatch = log.presentation.match(/\(([^,]+),\s*([^)]+)\)/);
-    if (presMatch) {
-      abundance = presMatch[1].trim();
-      size = presMatch[2].trim();
-    }
-  }
-
-  return {
-    method,
-    abundance: abundance || 'Recorded Spot',
-    size: size || 'Standard',
-    estCount: estCount && estCount !== 'N/A' ? estCount : undefined,
-  };
-}
-
 interface DeckCarouselViewProps {
   catches: CatchLog[];
-  categoryFilter: 'catfish' | 'bait' | 'all';
   onSelectCatch: (log: CatchLog) => void;
   onCenterOnMap: (lat: number, lon: number) => void;
   onOpenTrophyCard?: (log: CatchLog) => void;
@@ -84,7 +51,6 @@ interface DeckCarouselViewProps {
 
 const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
   catches,
-  categoryFilter,
   onSelectCatch,
   onCenterOnMap,
   onOpenTrophyCard,
@@ -284,8 +250,6 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
     return `#${(hash % 900 + 100)}`;
   };
 
-  const isBait = currentCatch.isBait;
-
   return (
     <div
       id="deck-showcase-theater-modal"
@@ -401,24 +365,19 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
           >
             {/* ================= CARD FRONT ================= */}
             <div
-              className={`absolute inset-0 w-full h-full rounded-2xl p-2.5 sm:p-3.5 border-4 shadow-2xl flex flex-col justify-between overflow-hidden bg-slate-950 ${
-                isBait
-                  ? 'border-lime-500 bg-gradient-to-b from-slate-950 via-slate-900 to-lime-950/40 text-lime-400'
-                  : 'border-amber-500 bg-gradient-to-b from-slate-950 via-slate-900 to-amber-950/40 text-amber-400'
-              }`}
+              className="absolute inset-0 w-full h-full rounded-2xl p-2.5 sm:p-3.5 border-4 shadow-2xl flex flex-col justify-between overflow-hidden bg-slate-950 border-amber-500 bg-gradient-to-b from-slate-950 via-slate-900 to-amber-950/40 text-amber-400"
               style={{
                 backfaceVisibility: 'hidden',
                 boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.9), inset 0 0 0 2px rgba(255, 255, 255, 0.1)',
               }}
             >
               {/* Top Banner */}
-              <div className={`${isBait ? 'bg-lime-600' : 'bg-amber-600'} text-white py-1.5 px-3 rounded-lg border ${isBait ? 'border-lime-300' : 'border-amber-300'} shadow flex items-center ${isBait ? 'justify-between' : 'justify-center'} shrink-0`}>
+              <div className="bg-amber-600 text-white py-1.5 px-3 rounded-lg border border-amber-300 shadow flex items-center justify-center shrink-0">
                 <span className="font-black text-xs sm:text-sm font-mono tracking-wider">LEDGEr</span>
-                {isBait && <span className="text-[10px] sm:text-xs font-bold font-mono uppercase">BAIT RECON</span>}
               </div>
 
               {/* Photo Area */}
-              <div className={`relative flex-1 my-2 rounded-xl overflow-hidden border-2 ${isBait ? 'border-lime-500/80' : 'border-amber-500/80'} bg-slate-900 flex items-center justify-center group/photo min-h-0`}>
+              <div className="relative flex-1 my-2 rounded-xl overflow-hidden border-2 border-amber-500/80 bg-slate-900 flex items-center justify-center group/photo min-h-0">
                 {photoUrl && !imageLoadError ? (
                   <div className="relative w-full h-full flex items-center justify-center bg-slate-950 overflow-hidden">
                     {/* Ambient blurred backdrop for letterbox framing */}
@@ -439,8 +398,8 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
                   </div>
                 ) : (
                   <div className="flex flex-col items-center justify-center text-center p-4">
-                    <Fish className={`w-16 h-16 sm:w-20 sm:h-20 ${isBait ? 'text-lime-500/40' : 'text-amber-500/40'} mb-2 animate-pulse`} />
-                    <span className={`font-mono text-xs sm:text-sm font-bold ${isBait ? 'text-lime-300' : 'text-amber-300'}`}>TACTICAL CATCH RECORD</span>
+                    <Fish className="w-16 h-16 sm:w-20 sm:h-20 text-amber-500/40 mb-2 animate-pulse" />
+                    <span className="font-mono text-xs sm:text-sm font-bold text-amber-300">TACTICAL CATCH RECORD</span>
                     <span className="text-[10px] text-slate-400 mt-1">Tap card to see tactical river telemetry</span>
                   </div>
                 )}
@@ -452,12 +411,12 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
               </div>
 
               {/* Bottom Nameplate */}
-              <div className={`bg-slate-900/95 border-2 ${isBait ? 'border-lime-500/80' : 'border-amber-500/80'} rounded-xl p-2.5 sm:p-3 shadow-lg text-center font-mono shrink-0`}>
+              <div className="bg-slate-900/95 border-2 border-amber-500/80 rounded-xl p-2.5 sm:p-3 shadow-lg text-center font-mono shrink-0">
                 <div className="font-black text-sm sm:text-lg text-white tracking-wide uppercase font-sans">
                   {currentCatch.species}
                 </div>
-                <div className={`${isBait ? 'text-lime-400' : 'text-amber-400'} font-black text-xs sm:text-base tracking-wider my-0.5`}>
-                  {currentCatch.weightLbs ? `${currentCatch.weightLbs} LBS` : isBait ? 'FORAGE SPOT' : 'RECORD CATCH'}
+                <div className="text-amber-400 font-black text-xs sm:text-base tracking-wider my-0.5">
+                  {currentCatch.weightLbs ? `${currentCatch.weightLbs} LBS` : 'RECORD CATCH'}
                   {currentCatch.lengthInches ? ` • ${currentCatch.lengthInches}"` : ''}
                 </div>
                 <div className="text-[10px] sm:text-xs text-slate-300 truncate">
@@ -468,11 +427,7 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
 
             {/* ================= CARD BACK ================= */}
             <div
-              className={`absolute inset-0 w-full h-full rounded-2xl p-2.5 sm:p-3.5 border-4 shadow-2xl flex flex-col justify-between overflow-hidden bg-slate-950 ${
-                isBait
-                  ? 'border-lime-500 bg-gradient-to-b from-slate-950 via-slate-900 to-lime-950/40 text-lime-400'
-                  : 'border-amber-500 bg-gradient-to-b from-slate-950 via-slate-900 to-amber-950/40 text-amber-400'
-              }`}
+              className="absolute inset-0 w-full h-full rounded-2xl p-2.5 sm:p-3.5 border-4 shadow-2xl flex flex-col justify-between overflow-hidden bg-slate-950 border-amber-500 bg-gradient-to-b from-slate-950 via-slate-900 to-amber-950/40 text-amber-400"
               style={{
                 backfaceVisibility: 'hidden',
                 transform: 'rotateY(180deg)',
@@ -480,24 +435,24 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
               }}
             >
               {/* Back Header */}
-              <div className={`${isBait ? 'bg-lime-600' : 'bg-amber-600'} text-white py-1.5 px-3 rounded-lg border ${isBait ? 'border-lime-300' : 'border-amber-300'} shadow flex items-center justify-between font-mono text-[10px] sm:text-xs shrink-0`}>
+              <div className="bg-amber-600 text-white py-1.5 px-3 rounded-lg border border-amber-300 shadow flex items-center justify-between font-mono text-[10px] sm:text-xs shrink-0">
                 <span className="font-black">LOG {getCardNumber()}</span>
                 <span className="font-bold">2026 COLLECTION</span>
               </div>
 
               {/* Hero Specs Bar */}
-              <div className={`my-1.5 sm:my-2 p-2 sm:p-2.5 rounded-lg bg-slate-900 border ${isBait ? 'border-lime-500/50' : 'border-amber-500/50'} flex items-center justify-between shrink-0`}>
+              <div className="my-1.5 sm:my-2 p-2 sm:p-2.5 rounded-lg bg-slate-900 border border-amber-500/50 flex items-center justify-between shrink-0">
                 <div>
                   <span className="text-white font-extrabold text-xs sm:text-sm block uppercase font-sans">
                     {currentCatch.species}
                   </span>
-                  <span className={`text-[9px] sm:text-[10px] ${isBait ? 'text-lime-400' : 'text-amber-400'} font-mono`}>
+                  <span className="text-[9px] sm:text-[10px] text-amber-400 font-mono">
                     {formattedDate} • {formattedTime} ({currentCatch.mode.toUpperCase()})
                   </span>
                 </div>
                 <div className="text-right font-mono">
-                  <span className={`text-xs sm:text-sm font-black ${isBait ? 'text-lime-300' : 'text-amber-300'} block`}>
-                    {currentCatch.weightLbs ? `${currentCatch.weightLbs} LBS` : isBait ? 'LOGGED' : 'RECORD'}
+                  <span className="text-xs sm:text-sm font-black text-amber-300 block">
+                    {currentCatch.weightLbs ? `${currentCatch.weightLbs} LBS` : 'RECORD'}
                   </span>
                   <span className="text-[9px] sm:text-[10px] text-slate-300">
                     {currentCatch.lengthInches ? `${currentCatch.lengthInches} IN` : 'LENGTH N/A'}
@@ -508,40 +463,40 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
               {/* Stats Grid */}
               <div className="p-2 sm:p-2.5 rounded-lg bg-slate-900/90 border border-slate-700 text-[10px] sm:text-xs font-mono space-y-1 shrink-0">
                 <div className="flex justify-between border-b border-slate-800 pb-0.5">
-                  <span className={`${isBait ? 'text-lime-400' : 'text-amber-400'} font-bold`}>BAIT / RIG</span>
+                  <span className="text-amber-400 font-bold">BAIT / RIG</span>
                   <span className="text-white font-medium truncate max-w-[170px] sm:max-w-[200px]">{currentCatch.baitRig}</span>
                 </div>
                 <div className="flex justify-between border-b border-slate-800 pb-0.5">
-                  <span className={`${isBait ? 'text-lime-400' : 'text-amber-400'} font-bold`}>PRESENTATION</span>
+                  <span className="text-amber-400 font-bold">PRESENTATION</span>
                   <span className="text-white font-medium truncate max-w-[170px] sm:max-w-[200px]">{currentCatch.presentation}</span>
                 </div>
                 <div className="flex justify-between border-b border-slate-800 pb-0.5">
-                  <span className={`${isBait ? 'text-lime-400' : 'text-amber-400'} font-bold`}>WATER DEPTH</span>
+                  <span className="text-amber-400 font-bold">WATER DEPTH</span>
                   <span className="text-white font-medium">{currentCatch.waterDepthFeet} FT ({currentCatch.bottomStructure})</span>
                 </div>
                 <div className="flex justify-between border-b border-slate-800 pb-0.5">
-                  <span className={`${isBait ? 'text-lime-400' : 'text-amber-400'} font-bold`}>CURRENT / CLARITY</span>
+                  <span className="text-amber-400 font-bold">CURRENT / CLARITY</span>
                   <span className="text-white font-medium">{currentCatch.current} • {currentCatch.waterClarity}</span>
                 </div>
                 <div className="flex justify-between border-b border-slate-800 pb-0.5">
-                  <span className={`${isBait ? 'text-lime-400' : 'text-amber-400'} font-bold`}>STREAMFLOW</span>
+                  <span className="text-amber-400 font-bold">STREAMFLOW</span>
                   <span className="text-sky-400 font-medium">
                     {env.usgsFlowCfs ? `${env.usgsFlowCfs.toLocaleString()} CFS` : 'Steady flow'}
                   </span>
                 </div>
                 <div className="flex justify-between border-b border-slate-800 pb-0.5">
-                  <span className={`${isBait ? 'text-lime-400' : 'text-amber-400'} font-bold`}>SOLUNAR FEED</span>
+                  <span className="text-amber-400 font-bold">SOLUNAR FEED</span>
                   <span className="text-amber-300 font-medium">{env.moonPhaseName || 'Gibbous'} ({env.solunarRating || 'Major'})</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className={`${isBait ? 'text-lime-400' : 'text-amber-400'} font-bold`}>BARO / TEMP</span>
+                  <span className="text-amber-400 font-bold">BARO / TEMP</span>
                   <span className="text-white font-medium">{env.pressureInHg ? `${env.pressureInHg.toFixed(2)} inHg` : '29.92 inHg'} • {env.airTempF ?? 75}°F</span>
                 </div>
               </div>
 
               {/* Notes */}
-              <div className={`my-1.5 p-2 sm:p-2.5 rounded-lg bg-slate-900 border ${isBait ? 'border-lime-500/50' : 'border-amber-500/50'} flex-1 flex flex-col justify-center min-h-0`}>
-                <span className={`text-[9px] sm:text-[10px] font-mono font-black ${isBait ? 'text-lime-400' : 'text-amber-400'} uppercase tracking-wider block mb-0.5`}>
+              <div className="my-1.5 p-2 sm:p-2.5 rounded-lg bg-slate-900 border border-amber-500/50 flex-1 flex flex-col justify-center min-h-0">
+                <span className="text-[9px] sm:text-[10px] font-mono font-black text-amber-400 uppercase tracking-wider block mb-0.5">
                   FIELD NOTES:
                 </span>
                 <p className="text-[11px] sm:text-xs font-serif italic text-slate-100 leading-snug line-clamp-3">
@@ -553,7 +508,7 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
               <div className="bg-slate-950 p-1.5 rounded-lg border border-slate-800 text-center font-mono text-[9px] sm:text-[10px] text-slate-400 shrink-0">
                 <span className="flex items-center justify-center gap-1 text-slate-300">
                   <span className="text-emerald-400">📍</span>
-                  <span className={`font-bold ${isBait ? 'text-lime-300' : 'text-amber-300'}`}>HONEY-HOLE:</span>
+                  <span className="font-bold text-amber-300">HONEY-HOLE:</span>
                   <span>{currentCatch.lat.toFixed(5)}°, {currentCatch.lon.toFixed(5)}°</span>
                 </span>
               </div>
@@ -613,27 +568,18 @@ export const LogTable: React.FC<LogTableProps> = ({
   // View mode layout: 'table' vs 'deck' (3D flippable carousel)
   const [viewLayout, setViewLayout] = useState<'table' | 'deck'>('table');
 
-  // Category Segment: 'catfish' (predators) vs 'bait' (forage recon) vs 'all'
-  const [categoryFilter, setCategoryFilter] = useState<'catfish' | 'bait' | 'all'>('catfish');
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<'date' | 'weight' | 'depth'>('date');
   const [sortAsc, setSortAsc] = useState(false);
   const [modeFilter, setModeFilter] = useState<'all' | 'boat' | 'bank'>('all');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const catfishCount = useMemo(() => catches.filter(c => !c.isBait).length, [catches]);
-  const baitCount = useMemo(() => catches.filter(c => c.isBait).length, [catches]);
-
   const filtered = useMemo(() => {
     return catches.filter(c => {
-      // 1. Category segmentation
-      if (categoryFilter === 'catfish' && c.isBait) return false;
-      if (categoryFilter === 'bait' && !c.isBait) return false;
-
-      // 2. Platform mode filter
+      // 1. Platform mode filter
       if (modeFilter !== 'all' && c.mode !== modeFilter) return false;
 
-      // 3. Search query
+      // 2. Search query
       if (search.trim()) {
         const q = search.toLowerCase();
         const matchSp = c.species.toLowerCase().includes(q);
@@ -645,7 +591,7 @@ export const LogTable: React.FC<LogTableProps> = ({
       }
       return true;
     });
-  }, [catches, categoryFilter, modeFilter, search]);
+  }, [catches, modeFilter, search]);
 
   const sorted = useMemo(() => {
     return [...filtered].sort((a, b) => {
@@ -690,7 +636,7 @@ export const LogTable: React.FC<LogTableProps> = ({
             Recorded Catches &amp; Telemetry
           </h1>
           <p className="text-xs text-slate-400 font-mono mt-0.5">
-            <span className="text-orange-400 font-bold">{catfishCount} Recorded Catches</span> • 100% saved offline on device.
+            <span className="text-orange-400 font-bold">{catches.length} Recorded Catches</span> • Offline-first local storage.
           </p>
         </div>
 
@@ -745,48 +691,6 @@ export const LogTable: React.FC<LogTableProps> = ({
         </div>
       </div>
 
-      {/* PRIMARY SEGMENTATION TABS: Catfish Catches vs. Bait Spots vs. All */}
-      <div className="flex items-center gap-2 p-1.5 bg-slate-950 rounded-2xl border border-slate-800 font-mono text-xs overflow-x-auto no-scrollbar">
-        <button
-          type="button"
-          onClick={() => {
-            setCategoryFilter('catfish');
-            if (sortBy === 'weight' && sortAsc) setSortAsc(false);
-          }}
-          className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl font-bold transition-all shrink-0 cursor-pointer ${
-            categoryFilter === 'catfish'
-              ? 'bg-[#F97316] text-white shadow-lg shadow-orange-950/50 border border-orange-400/50'
-              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
-          }`}
-        >
-          <Anchor className="w-4 h-4" />
-          <span>CATFISH CATCHES</span>
-          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-            categoryFilter === 'catfish' ? 'bg-slate-950/60 text-white' : 'bg-slate-800 text-orange-400'
-          }`}>
-            {catfishCount}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setCategoryFilter('all')}
-          className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl font-bold transition-all shrink-0 cursor-pointer ${
-            categoryFilter === 'all'
-              ? 'bg-slate-800 text-sky-300 shadow-md border border-slate-700'
-              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
-          }`}
-        >
-          <Layers className="w-4 h-4" />
-          <span>ALL RECORDS</span>
-          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-            categoryFilter === 'all' ? 'bg-slate-950 text-sky-400' : 'bg-slate-800 text-slate-400'
-          }`}>
-            {catches.length}
-          </span>
-        </button>
-      </div>
-
       {/* Search & Secondary Filter Controls */}
       <div className="flex flex-col sm:flex-row items-center gap-2 justify-between bg-slate-900/60 p-2.5 rounded-xl border border-slate-800 font-mono text-xs">
         
@@ -797,13 +701,7 @@ export const LogTable: React.FC<LogTableProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={
-              categoryFilter === 'bait'
-                ? 'Search bait species, net method, notes...'
-                : categoryFilter === 'catfish'
-                ? 'Search catfish species, rig, notes...'
-                : 'Search species, bait, notes...'
-            }
+            placeholder="Search species, bait, rig, notes..."
             className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-white placeholder-slate-500 focus:border-sky-500 outline-none text-xs"
           />
         </div>
@@ -820,15 +718,13 @@ export const LogTable: React.FC<LogTableProps> = ({
             >
               Date
             </button>
-            {categoryFilter !== 'bait' && (
-              <button
-                type="button"
-                onClick={() => toggleSort('weight')}
-                className={`px-2 py-1 rounded text-[11px] font-bold ${sortBy === 'weight' ? 'bg-orange-500 text-slate-950' : 'bg-slate-800 text-slate-400'}`}
-              >
-                Weight
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => toggleSort('weight')}
+              className={`px-2 py-1 rounded text-[11px] font-bold ${sortBy === 'weight' ? 'bg-orange-500 text-slate-950' : 'bg-slate-800 text-slate-400'}`}
+            >
+              Weight
+            </button>
             <button
               type="button"
               onClick={() => toggleSort('depth')}
@@ -848,9 +744,7 @@ export const LogTable: React.FC<LogTableProps> = ({
                 onClick={() => setModeFilter(m)}
                 className={`px-2.5 py-1.5 rounded-lg capitalize font-bold transition text-[11px] sm:text-xs ${
                   modeFilter === m
-                    ? categoryFilter === 'bait'
-                      ? 'bg-lime-500 text-slate-950 font-black'
-                      : 'bg-orange-500 text-slate-950 font-black'
+                    ? 'bg-orange-500 text-slate-950 font-black'
                     : 'bg-slate-800 text-slate-400 hover:text-white'
                 }`}
               >
@@ -865,7 +759,6 @@ export const LogTable: React.FC<LogTableProps> = ({
       {viewLayout === 'deck' ? (
         <DeckCarouselView
           catches={sorted}
-          categoryFilter={categoryFilter}
           onSelectCatch={onSelectCatch}
           onCenterOnMap={onCenterOnMap}
           onOpenTrophyCard={onOpenTrophyCard}
@@ -879,54 +772,30 @@ export const LogTable: React.FC<LogTableProps> = ({
           <div className="block sm:hidden space-y-3 font-mono">
         {sorted.length === 0 ? (
           <div className="p-8 text-center text-slate-400 text-xs bg-slate-900 rounded-2xl border border-slate-800">
-            {categoryFilter === 'bait' ? (
-              <Fish className="w-8 h-8 mx-auto text-lime-500/50 mb-2" />
-            ) : (
-              <Anchor className="w-8 h-8 mx-auto text-orange-500/50 mb-2" />
-            )}
-            <p className="font-bold text-slate-300">
-              {categoryFilter === 'bait'
-                ? 'No bait or forage spots recorded yet.'
-                : categoryFilter === 'catfish'
-                ? 'No catfish catches found.'
-                : 'No catches found matching filter.'}
-            </p>
+            <Anchor className="w-8 h-8 mx-auto text-orange-500/50 mb-2" />
+            <p className="font-bold text-slate-300">No catfish catches found.</p>
             <p className="text-[11px] text-slate-500 mt-1">
-              {categoryFilter === 'bait'
-                ? 'Drop a pin on the map or tap "Bait Spot / Gathering" to log fresh bait!'
-                : 'Drop a pin on the map whenever you land a catfish!'}
+              Drop a pin on the map whenever you land a catfish!
             </p>
           </div>
         ) : (
           sorted.map(log => {
             const env = log.environmentalSnapshot;
-            const isBait = log.isBait;
-            const baitInfo = isBait ? parseBaitDetails(log) : null;
 
             return (
               <div
                 key={log.id}
                 onClick={() => onSelectCatch(log)}
-                className={`p-3.5 bg-slate-900 rounded-2xl border transition shadow-lg space-y-2.5 cursor-pointer active:scale-98 ${
-                  isBait
-                    ? 'border-lime-500/30 hover:border-lime-400/70 bg-gradient-to-br from-slate-900 via-slate-900 to-lime-950/20'
-                    : 'border-slate-800 hover:border-orange-500/50 bg-gradient-to-br from-slate-900 via-slate-900 to-orange-950/20'
-                }`}
+                className="p-3.5 bg-slate-900 rounded-2xl border transition shadow-lg space-y-2.5 cursor-pointer active:scale-98 border-slate-800 hover:border-orange-500/50 bg-gradient-to-br from-slate-900 via-slate-900 to-orange-950/20"
               >
                 {/* Header row */}
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <h3 className="font-extrabold text-white text-sm truncate">{log.species}</h3>
-                      {isBait ? (
-                        <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-lime-500/20 text-lime-400 border border-lime-500/30">
-                          FORAGE RECON
-                        </span>
-                      ) : (
-                        <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-orange-500/20 text-orange-400 border border-orange-500/30">
-                          CATFISH
-                        </span>
-                      )}
+                      <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-orange-500/20 text-orange-400 border border-orange-500/30">
+                        CATFISH
+                      </span>
                       <span className="text-[10px] text-slate-400 uppercase bg-slate-800 px-1.5 py-0.2 rounded font-bold">
                         {log.mode}
                       </span>
@@ -946,56 +815,30 @@ export const LogTable: React.FC<LogTableProps> = ({
                     </p>
                   </div>
 
-                  {/* Right side metric: Weight for catfish, Abundance / Count for bait */}
-                  {isBait ? (
+                  {/* Right side metric: Weight & Length */}
+                  {log.weightLbs ? (
                     <div className="text-right shrink-0">
-                      <div className="text-xs font-black text-lime-400 bg-lime-500/10 border border-lime-500/30 px-2 py-1 rounded-lg">
-                        {baitInfo?.abundance}
+                      <div className="text-base font-black text-orange-400 leading-none">
+                        {log.weightLbs} <span className="text-xs font-normal">lbs</span>
                       </div>
-                      {baitInfo?.estCount && (
-                        <div className="text-[10px] text-slate-400 mt-0.5 font-bold">
-                          {baitInfo.estCount}
-                        </div>
-                      )}
+                      {log.lengthInches ? (
+                        <div className="text-[10px] text-slate-400 mt-0.5">{log.lengthInches} inches</div>
+                      ) : null}
                     </div>
-                  ) : (
-                    log.weightLbs ? (
-                      <div className="text-right shrink-0">
-                        <div className="text-base font-black text-orange-400 leading-none">
-                          {log.weightLbs} <span className="text-xs font-normal">lbs</span>
-                        </div>
-                        {log.lengthInches ? (
-                          <div className="text-[10px] text-slate-400 mt-0.5">{log.lengthInches} inches</div>
-                        ) : null}
-                      </div>
-                    ) : null
-                  )}
+                  ) : null}
                 </div>
 
                 {/* Tactical details chips */}
-                {isBait ? (
-                  <div className="grid grid-cols-2 gap-1.5 text-[11px] bg-slate-950 p-2.5 rounded-xl border border-lime-500/20">
-                    <div>
-                      <span className="text-[9px] text-lime-400/80 uppercase block font-bold">Gathering Gear</span>
-                      <span className="text-white font-bold truncate block">{baitInfo?.method}</span>
-                    </div>
-                    <div>
-                      <span className="text-[9px] text-sky-400/80 uppercase block font-bold">Size &amp; Depth</span>
-                      <span className="text-sky-300 font-bold block">{baitInfo?.size} • {log.waterDepthFeet}ft</span>
-                    </div>
+                <div className="grid grid-cols-2 gap-1.5 text-[11px] bg-slate-950 p-2.5 rounded-xl border border-slate-800/80">
+                  <div>
+                    <span className="text-[9px] text-slate-500 uppercase block font-bold">Bait &amp; Rig</span>
+                    <span className="text-sky-300 font-bold truncate block">{log.baitRig}</span>
                   </div>
-                ) : (
-                  <div className="grid grid-cols-2 gap-1.5 text-[11px] bg-slate-950 p-2.5 rounded-xl border border-slate-800/80">
-                    <div>
-                      <span className="text-[9px] text-slate-500 uppercase block font-bold">Bait &amp; Rig</span>
-                      <span className="text-sky-300 font-bold truncate block">{log.baitRig}</span>
-                    </div>
-                    <div>
-                      <span className="text-[9px] text-slate-500 uppercase block font-bold">Depth &amp; Structure</span>
-                      <span className="text-amber-400 font-bold block">{log.waterDepthFeet} ft • {log.bottomStructure}</span>
-                    </div>
+                  <div>
+                    <span className="text-[9px] text-slate-500 uppercase block font-bold">Depth &amp; Structure</span>
+                    <span className="text-amber-400 font-bold block">{log.waterDepthFeet} ft • {log.bottomStructure}</span>
                   </div>
-                )}
+                </div>
 
                 {/* Telemetry pill */}
                 {env && (
@@ -1049,7 +892,7 @@ export const LogTable: React.FC<LogTableProps> = ({
                   ) : (
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                       <span className="text-[10px] text-slate-500 truncate max-w-[120px] sm:max-w-[200px]">
-                        {log.notes || (isBait ? 'Tap to inspect bait intel' : 'Tap to inspect spot')}
+                        {log.notes || 'Tap to inspect spot'}
                       </span>
                       <div className="flex items-center gap-1.5 flex-wrap justify-end ml-auto">
                         {onLogAnother && (
@@ -1059,18 +902,14 @@ export const LogTable: React.FC<LogTableProps> = ({
                               e.stopPropagation();
                               onLogAnother(log);
                             }}
-                            className={`flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg text-xs font-bold transition shadow cursor-pointer font-mono active:scale-95 border ${
-                              isBait
-                                ? 'bg-lime-500/20 hover:bg-lime-500 text-lime-300 hover:text-slate-950 border-lime-500/40'
-                                : 'bg-emerald-500/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border-emerald-500/40'
-                            }`}
-                            title={isBait ? 'Restock bait at this exact spot' : 'Log another catch at this spot'}
+                            className="flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg text-xs font-bold transition shadow cursor-pointer font-mono active:scale-95 border bg-emerald-500/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border-emerald-500/40"
+                            title="Log another catch at this spot"
                           >
                             <Plus className="w-3.5 h-3.5 shrink-0" />
-                            <span>{isBait ? '+ Restock' : '+ Spot'}</span>
+                            <span>+ Spot</span>
                           </button>
                         )}
-                        {!isBait && onOpenTrophyCard && log.photoUrl && (
+                        {onOpenTrophyCard && log.photoUrl && (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -1102,11 +941,7 @@ export const LogTable: React.FC<LogTableProps> = ({
                             e.stopPropagation();
                             onCenterOnMap(log.lat, log.lon);
                           }}
-                          className={`flex items-center gap-1 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg border text-xs font-bold transition shadow active:scale-95 ${
-                            isBait
-                              ? 'bg-lime-500/20 hover:bg-lime-500 text-lime-300 hover:text-slate-950 border-lime-500/40'
-                              : 'bg-sky-500/20 hover:bg-sky-600 text-sky-300 hover:text-white border-sky-500/40'
-                          }`}
+                          className="flex items-center gap-1 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg border text-xs font-bold transition shadow active:scale-95 bg-sky-500/20 hover:bg-sky-600 text-sky-300 hover:text-white border-sky-500/40"
                         >
                           <Navigation className="w-3.5 h-3.5 fill-current shrink-0" />
                           <span>Map</span>
@@ -1127,22 +962,10 @@ export const LogTable: React.FC<LogTableProps> = ({
       <div className="hidden sm:block bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl font-mono text-xs">
         {sorted.length === 0 ? (
           <div className="p-8 text-center text-slate-400 text-xs">
-            {categoryFilter === 'bait' ? (
-              <Fish className="w-8 h-8 mx-auto text-lime-500/50 mb-2" />
-            ) : (
-              <Anchor className="w-8 h-8 mx-auto text-orange-500/50 mb-2" />
-            )}
-            <p className="font-bold text-slate-300 text-sm">
-              {categoryFilter === 'bait'
-                ? 'No bait or forage spots recorded yet.'
-                : categoryFilter === 'catfish'
-                ? 'No catfish catches found.'
-                : 'No records found matching search query.'}
-            </p>
+            <Anchor className="w-8 h-8 mx-auto text-orange-500/50 mb-2" />
+            <p className="font-bold text-slate-300 text-sm">No catfish catches found.</p>
             <p className="text-slate-500 text-xs mt-1">
-              {categoryFilter === 'bait'
-                ? 'Switch to the Tactical Map, drop a pin, and select "Bait Spot / Gathering" to log fresh bait.'
-                : 'Drop a pin on the Tactical Map whenever you hook a catfish.'}
+              Drop a pin on the Tactical Map whenever you hook a catfish.
             </p>
           </div>
         ) : (
@@ -1157,35 +980,20 @@ export const LogTable: React.FC<LogTableProps> = ({
                     </div>
                   </th>
 
-                  <th className="p-3">
-                    {categoryFilter === 'bait' ? 'Forage Species' : categoryFilter === 'catfish' ? 'Catfish Species' : 'Species / Type'}
+                  <th className="p-3">Species</th>
+
+                  <th className="p-3 cursor-pointer hover:text-white" onClick={() => toggleSort('weight')}>
+                    <div className="flex items-center gap-1">
+                      <span>Weight &amp; Length</span>
+                      <ArrowUpDown className="w-3 h-3" />
+                    </div>
                   </th>
 
-                  {/* Dynamic Column 3 */}
-                  {categoryFilter === 'bait' ? (
-                    <th className="p-3">Gathering Gear</th>
-                  ) : categoryFilter === 'catfish' ? (
-                    <th className="p-3 cursor-pointer hover:text-white" onClick={() => toggleSort('weight')}>
-                      <div className="flex items-center gap-1">
-                        <span>Weight &amp; Length</span>
-                        <ArrowUpDown className="w-3 h-3" />
-                      </div>
-                    </th>
-                  ) : (
-                    <th className="p-3">Weight / Method</th>
-                  )}
+                  <th className="p-3">Bait Rig &amp; Presentation</th>
 
-                  {/* Dynamic Column 4 */}
-                  {categoryFilter === 'bait' ? (
-                    <th className="p-3">Abundance &amp; Size</th>
-                  ) : (
-                    <th className="p-3">Bait Rig &amp; Presentation</th>
-                  )}
-
-                  {/* Depth / Structure */}
                   <th className="p-3 cursor-pointer hover:text-white" onClick={() => toggleSort('depth')}>
                     <div className="flex items-center gap-1">
-                      <span>Depth &amp; {categoryFilter === 'bait' ? 'Current' : 'Structure'}</span>
+                      <span>Depth &amp; Structure</span>
                       <ArrowUpDown className="w-3 h-3" />
                     </div>
                   </th>
@@ -1197,18 +1005,12 @@ export const LogTable: React.FC<LogTableProps> = ({
               <tbody className="divide-y divide-slate-800/80">
                 {sorted.map(log => {
                   const env = log.environmentalSnapshot;
-                  const isBait = log.isBait;
-                  const baitInfo = isBait ? parseBaitDetails(log) : null;
 
                   return (
                     <tr
                       key={log.id}
                       onClick={() => onSelectCatch(log)}
-                      className={`transition cursor-pointer group ${
-                        isBait
-                          ? 'hover:bg-lime-950/20 bg-lime-950/5'
-                          : 'hover:bg-slate-800/60'
-                      }`}
+                      className="transition cursor-pointer group hover:bg-slate-800/60"
                     >
                       {/* Date / Time */}
                       <td className="p-3 whitespace-nowrap">
@@ -1223,18 +1025,12 @@ export const LogTable: React.FC<LogTableProps> = ({
                       {/* Species & Status Tag */}
                       <td className="p-3 whitespace-nowrap">
                         <div className="flex items-center gap-2">
-                          <span className={`font-bold text-sm ${isBait ? 'text-lime-200' : 'text-white'}`}>
+                          <span className="font-bold text-sm text-white">
                             {log.species}
                           </span>
-                          {isBait ? (
-                            <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-lime-500/20 text-lime-400 border border-lime-500/30">
-                              FORAGE
-                            </span>
-                          ) : (
-                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-orange-500/20 text-orange-400 border border-orange-500/30">
-                              CATFISH
-                            </span>
-                          )}
+                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-orange-500/20 text-orange-400 border border-orange-500/30">
+                            CATFISH
+                          </span>
                           <span
                             className={`text-[9px] px-1.5 py-0.2 rounded font-mono font-bold border ${
                               log.isSynced
@@ -1247,57 +1043,35 @@ export const LogTable: React.FC<LogTableProps> = ({
                         </div>
                       </td>
 
-                      {/* Column 3: For Bait -> Method; For Catfish -> Weight & Length */}
+                      {/* Column 3: Weight & Length */}
                       <td className="p-3 whitespace-nowrap">
-                        {isBait ? (
-                          <div>
-                            <span className="font-bold text-white text-xs">{baitInfo?.method}</span>
-                            {baitInfo?.estCount && (
-                              <span className="text-[10px] text-lime-400 font-mono block">
-                                Est: {baitInfo.estCount}
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <div>
-                            {log.weightLbs ? (
-                              <span className="font-extrabold text-orange-400 text-sm">
-                                {log.weightLbs} lbs
-                              </span>
-                            ) : (
-                              <span className="text-slate-600">—</span>
-                            )}
-                            {log.lengthInches && (
-                              <span className="text-[10px] text-slate-400 block">{log.lengthInches}"</span>
-                            )}
-                          </div>
-                        )}
+                        <div>
+                          {log.weightLbs ? (
+                            <span className="font-extrabold text-orange-400 text-sm">
+                              {log.weightLbs} lbs
+                            </span>
+                          ) : (
+                            <span className="text-slate-600">—</span>
+                          )}
+                          {log.lengthInches && (
+                            <span className="text-[10px] text-slate-400 block">{log.lengthInches}"</span>
+                          )}
+                        </div>
                       </td>
 
-                      {/* Column 4: For Bait -> Abundance & Size; For Catfish -> Bait Rig & Presentation */}
+                      {/* Column 4: Bait Rig & Presentation */}
                       <td className="p-3 whitespace-nowrap">
-                        {isBait ? (
-                          <div className="space-y-0.5">
-                            <span className="inline-block px-2 py-0.5 rounded text-[10px] font-black bg-lime-500/15 text-lime-300 border border-lime-500/30">
-                              {baitInfo?.abundance}
-                            </span>
-                            <span className="text-[10px] text-sky-300 block font-bold">
-                              {baitInfo?.size}
-                            </span>
-                          </div>
-                        ) : (
-                          <div>
-                            <span className="text-sky-300 font-semibold">{log.baitRig}</span>
-                            <span className="text-[10px] text-slate-500 block truncate max-w-xs">{log.presentation}</span>
-                          </div>
-                        )}
+                        <div>
+                          <span className="text-sky-300 font-semibold">{log.baitRig}</span>
+                          <span className="text-[10px] text-slate-500 block truncate max-w-xs">{log.presentation}</span>
+                        </div>
                       </td>
 
-                      {/* Column 5: Depth & Structure / Current */}
+                      {/* Column 5: Depth & Structure */}
                       <td className="p-3 whitespace-nowrap">
                         <span className="text-amber-400 font-bold">{log.waterDepthFeet} ft</span>
                         <span className="text-[10px] text-slate-400 block">
-                          {isBait ? `${log.current} current` : log.bottomStructure}
+                          {log.bottomStructure}
                         </span>
                       </td>
 
@@ -1349,19 +1123,15 @@ export const LogTable: React.FC<LogTableProps> = ({
                                     e.stopPropagation();
                                     onLogAnother(log);
                                   }}
-                                  title={isBait ? 'Restock bait at this exact spot' : 'Log another fish at this spot'}
-                                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition shadow-sm cursor-pointer border ${
-                                    isBait
-                                      ? 'bg-lime-500/20 hover:bg-lime-500 text-lime-300 hover:text-slate-950 border-lime-500/40'
-                                      : 'bg-emerald-500/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border-emerald-500/40'
-                                  }`}
+                                  title="Log another fish at this spot"
+                                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition shadow-sm cursor-pointer border bg-emerald-500/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border-emerald-500/40"
                                 >
                                   <Plus className="w-3.5 h-3.5" />
-                                  <span className="hidden sm:inline">{isBait ? '+ Restock' : '+ Spot'}</span>
+                                  <span className="hidden sm:inline">+ Spot</span>
                                 </button>
                               )}
 
-                              {!isBait && onOpenTrophyCard && log.photoUrl && (
+                              {onOpenTrophyCard && log.photoUrl && (
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -1383,11 +1153,7 @@ export const LogTable: React.FC<LogTableProps> = ({
                                   onCenterOnMap(log.lat, log.lon);
                                 }}
                                 title="Fly to exact location on map"
-                                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition shadow-sm cursor-pointer border ${
-                                  isBait
-                                    ? 'bg-lime-500/20 hover:bg-lime-500 text-lime-300 hover:text-slate-950 border-lime-500/40'
-                                    : 'bg-sky-500/20 hover:bg-sky-600 text-sky-300 hover:text-white border-sky-500/40'
-                                }`}
+                                className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition shadow-sm cursor-pointer border bg-sky-500/20 hover:bg-sky-600 text-sky-300 hover:text-white border-sky-500/40"
                               >
                                 <Navigation className="w-3.5 h-3.5 fill-current" />
                                 <span className="hidden sm:inline">Map</span>
@@ -1412,11 +1178,7 @@ export const LogTable: React.FC<LogTableProps> = ({
                                   onSelectCatch(log);
                                 }}
                                 title="Inspect details"
-                                className={`p-1.5 rounded-lg bg-slate-800 transition cursor-pointer ${
-                                  isBait
-                                    ? 'hover:bg-lime-500 text-lime-400 hover:text-slate-950'
-                                    : 'hover:bg-orange-600 text-orange-400 hover:text-white'
-                                }`}
+                                className="p-1.5 rounded-lg bg-slate-800 transition cursor-pointer hover:bg-orange-600 text-orange-400 hover:text-white"
                               >
                                 <ChevronRight className="w-3.5 h-3.5" />
                               </button>

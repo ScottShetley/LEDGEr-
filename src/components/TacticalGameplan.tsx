@@ -112,8 +112,7 @@ export const TacticalGameplan: React.FC<TacticalGameplanProps> = ({
     return calculateSolunar(new Date(), currentLat, currentLon);
   }, [currentLat, currentLon]);
 
-  // Filter gamefish catches (exclude bait gathering)
-  const activeCatches = useMemo(() => catches.filter(c => !c.isBait), [catches]);
+  const activeCatches = catches;
 
   // Species-filtered catch pool
   const speciesCatches = useMemo(() => {

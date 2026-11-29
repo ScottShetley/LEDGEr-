@@ -133,7 +133,6 @@ export function getIndexedDB(): Promise<IDBDatabase> {
           catchStore.createIndex('isSynced', 'isSynced', { unique: false });
           catchStore.createIndex('timestamp', 'timestamp', { unique: false });
           catchStore.createIndex('species', 'species', { unique: false });
-          catchStore.createIndex('isBait', 'isBait', { unique: false });
         }
 
         // Photos store for raw Blobs
@@ -403,7 +402,7 @@ export async function loadCatchesFromIndexedDB(): Promise<CatchLog[]> {
 
     // Normalize any bait names (e.g. legacy 'Cutbait Gizzard Shad' -> 'Cut Gizzard Shad')
     for (const c of realResults) {
-      if (!c.isBait && c.baitRig) {
+      if (c.baitRig) {
         const normalized = normalizeBaitName(c.baitRig);
         if (normalized !== c.baitRig) {
           c.baitRig = normalized;

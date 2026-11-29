@@ -14,8 +14,8 @@ import { LogoGraphic } from './LogoGraphic';
 import { SyncStatusIndicator } from './SyncStatusIndicator';
 
 interface HeaderProps {
-  activeView: 'map' | 'bait' | 'logs' | 'insights' | 'settings';
-  onViewChange: (view: 'map' | 'bait' | 'logs' | 'insights' | 'settings') => void;
+  activeView: 'map' | 'logs' | 'insights' | 'settings';
+  onViewChange: (view: 'map' | 'logs' | 'insights' | 'settings') => void;
   mode: FishingMode;
   onModeChange: (mode: FishingMode) => void;
   gpsState: LiveGpsState;
