@@ -188,6 +188,11 @@ app.use(
   })
 );
 
+// Return 404 for missing /uploads files so they never fall through to SPA index.html
+app.use('/uploads', (_req, res) => {
+  res.status(404).json({ success: false, error: 'Uploaded photo not found' });
+});
+
 // API Route: Get individual catch photo backup by catch ID
 app.get('/api/photo-backup/:catchId', (req, res) => {
   try {

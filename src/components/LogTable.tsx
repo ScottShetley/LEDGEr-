@@ -93,6 +93,7 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
   const [photoUrl, setPhotoUrl] = useState<string>('');
+  const [imageLoadError, setImageLoadError] = useState(false);
 
   // Cinema Mode: HUD auto-hides after inactivity or toggles on backdrop tap
   const [showHud, setShowHud] = useState(true);
@@ -140,6 +141,7 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
   // Resolve fresh photo URL from IndexedDB when card changes
   useEffect(() => {
     setIsFlipped(false);
+    setImageLoadError(false);
     if (!currentCatch) {
       setPhotoUrl('');
       return;
@@ -149,10 +151,29 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
 
     if (currentCatch.id && (currentCatch.photoUrl || currentCatch.photoBlobId)) {
       resolvePhotoBlobUrl(currentCatch.id).then((fresh) => {
-        if (fresh) setPhotoUrl(fresh);
+        if (fresh) {
+          setPhotoUrl(fresh);
+          setImageLoadError(false);
+        }
       });
     }
   }, [currentCatch?.id, currentCatch?.photoUrl]);
+
+  const handleDeckImageError = async () => {
+    if (currentCatch?.id) {
+      try {
+        const fresh = await resolvePhotoBlobUrl(currentCatch.id);
+        if (fresh && fresh !== photoUrl) {
+          setPhotoUrl(fresh);
+          setImageLoadError(false);
+          return;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    setImageLoadError(true);
+  };
 
   const goToNext = useCallback(() => {
     if (catches.length <= 1) return;
@@ -398,7 +419,7 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
 
               {/* Photo Area */}
               <div className={`relative flex-1 my-2 rounded-xl overflow-hidden border-2 ${isBait ? 'border-lime-500/80' : 'border-amber-500/80'} bg-slate-900 flex items-center justify-center group/photo min-h-0`}>
-                {photoUrl ? (
+                {photoUrl && !imageLoadError ? (
                   <div className="relative w-full h-full flex items-center justify-center bg-slate-950 overflow-hidden">
                     {/* Ambient blurred backdrop for letterbox framing */}
                     <img
@@ -411,6 +432,7 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
                     <img
                       src={photoUrl}
                       alt={currentCatch.species}
+                      onError={handleDeckImageError}
                       className="relative z-10 max-w-full max-h-full object-contain shadow-2xl transition-all duration-200"
                       referrerPolicy="no-referrer"
                     />

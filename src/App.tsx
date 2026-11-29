@@ -9,17 +9,21 @@ import {
 import {
   loadCatches,
   saveCatches,
-  addCatch,
   updateCatch,
   deleteCatch,
   clearAllCatches,
+  clearLegacyLocalStorageCatches,
   getFishingMode,
   saveFishingMode,
   SAMPLE_CATCHES,
   getLastKnownLocation,
   saveLastKnownLocation,
 } from './utils/storage';
-import { loadCatchesFromIndexedDB, saveAllCatchesToIndexedDB } from './utils/indexedDb';
+import {
+  loadCatchesFromIndexedDB,
+  saveAllCatchesToIndexedDB,
+  requestPersistentStorage,
+} from './utils/indexedDb';
 import {
   canAccessGeolocation,
   markGeolocationBlocked,
@@ -164,22 +168,46 @@ export default function App() {
     activeView,
   ]);
 
-  // Load from IndexedDB on initial mount and subscribe to background sync updates
+  // Load from IndexedDB on initial mount, migrate any legacy localStorage catches once, and request persistent storage
   useEffect(() => {
-    loadCatchesFromIndexedDB().then((idbCatches) => {
-      if (idbCatches && idbCatches.length > 0) {
-        setCatches(idbCatches);
+    requestPersistentStorage().catch(() => {});
+
+    loadCatchesFromIndexedDB().then(async (idbCatches) => {
+      const legacyLocal = loadCatches();
+
+      if (legacyLocal.length > 0) {
+        const mergedMap = new Map<string, CatchLog>(idbCatches.map((c) => [c.id, c]));
+        let migratedAny = false;
+        for (const legacyCatch of legacyLocal) {
+          if (!mergedMap.has(legacyCatch.id)) {
+            mergedMap.set(legacyCatch.id, legacyCatch);
+            migratedAny = true;
+          }
+        }
+        const mergedList = Array.from(mergedMap.values()).sort(
+          (a, b) => (b.timestamp || 0) - (a.timestamp || 0)
+        );
+        if (migratedAny || idbCatches.length === 0) {
+          await saveAllCatchesToIndexedDB(mergedList).catch(() => {});
+        }
+        clearLegacyLocalStorageCatches();
+        setCatches(mergedList);
       } else {
-        const initial = loadCatches();
-        saveAllCatchesToIndexedDB(initial).catch(() => {});
-        setCatches(initial);
+        setCatches(idbCatches);
       }
+
       // Proactively heal any orphaned photo blobs or un-synced queue items from previous sessions
       offlineSyncService.repairLocalCatches().catch(() => {});
     });
 
     const unsubscribe = offlineSyncService.subscribeCatchesUpdate((updatedCatches) => {
       setCatches(updatedCatches);
+      setSelectedCatch((prev) =>
+        prev ? updatedCatches.find((c) => c.id === prev.id) || prev : null
+      );
+      setTrophyCardCatch((prev) =>
+        prev ? updatedCatches.find((c) => c.id === prev.id) || prev : null
+      );
     });
 
     return () => unsubscribe();
@@ -400,7 +428,7 @@ export default function App() {
     return () => {
       document.removeEventListener('visibilitychange', handleResume);
       window.removeEventListener('pageshow', handleResume);
-      window.removeEventListener('focus', handleFocusOrPageShow => {});
+      window.removeEventListener('focus', handleResume);
     };
   }, [startGpsWatch]);
 
@@ -456,7 +484,7 @@ export default function App() {
     }, 1200);
 
     return () => clearTimeout(timer);
-  }, [gpsState.lat, gpsState.lon, gpsState.status]);
+  }, [quantizedLat, quantizedLon, gpsState.status]);
 
   // Catch Operations
   const handleSaveNewCatch = async (newLog: CatchLog, photoBlob?: Blob | null) => {
@@ -474,8 +502,6 @@ export default function App() {
     // 3. Persist to local IndexedDB & trigger background sync if online
     try {
       await offlineSyncService.saveCatchOfflineFirst(newLog, photoBlob);
-      // Also update local storage backup mirror
-      addCatch(newLog, photoBlob);
     } catch (err) {
       console.warn('Error saving to offline store:', err);
     }
@@ -512,11 +538,20 @@ export default function App() {
     }
   };
 
-  const handleDeleteCatch = (id: string) => {
-    const updated = deleteCatch(id);
-    setCatches(updated);
+  const handleDeleteCatch = async (id: string) => {
+    setCatches((prev) => prev.filter((item) => item.id !== id));
     if (selectedCatch && selectedCatch.id === id) {
       setSelectedCatch(null);
+    }
+    if (trophyCardCatch && trophyCardCatch.id === id) {
+      setTrophyCardCatch(null);
+    }
+    try {
+      const updated = await deleteCatch(id);
+      setCatches(updated);
+      offlineSyncService.deleteCatchEverywhere(id).catch(() => {});
+    } catch (err) {
+      console.warn('Error deleting catch:', err);
     }
   };
 

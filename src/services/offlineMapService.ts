@@ -52,6 +52,7 @@ class OfflineMapService {
   private infoListeners: Set<InfoCallback> = new Set();
   private isBanking: boolean = false;
   private cancelRequested: boolean = false;
+  private hasLoggedUnchangedSkip: boolean = false;
 
   constructor() {
     // Initial verification of stored tile count if needed
@@ -248,12 +249,16 @@ class OfflineMapService {
 
     // If already banked and GPS is the same as last time, do not bank map tiles again!
     if (!gpsStatus.hasGpsChanged && info.tileCount > 0 && info.status === 'ready') {
-      console.log(
-        `[OfflineMap] GPS unchanged (${gpsStatus.distanceMiles.toFixed(2)} mi from last bank, threshold: ${gpsStatus.thresholdMiles} mi). Map tiles already cached (${info.tileCount} tiles). Skipping update.`
-      );
+      if (!this.hasLoggedUnchangedSkip) {
+        this.hasLoggedUnchangedSkip = true;
+        console.log(
+          `[OfflineMap] GPS unchanged (${gpsStatus.distanceMiles.toFixed(2)} mi from last bank, threshold: ${gpsStatus.thresholdMiles} mi). Map tiles already cached (${info.tileCount} tiles). Skipping update.`
+        );
+      }
       return false;
     }
 
+    this.hasLoggedUnchangedSkip = false;
     console.log(
       `[OfflineMap] GPS changed by ${gpsStatus.distanceMiles.toFixed(1)} miles. Auto-banking new 50-mile radius around (${currentLat.toFixed(4)}, ${currentLon.toFixed(4)}).`
     );

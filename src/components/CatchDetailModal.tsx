@@ -37,6 +37,7 @@ import {
 import { getSafeCurrentPosition } from '../utils/geolocation';
 import { isBaitSpecies } from '../utils/storage';
 import { compressImageUnder500KB } from '../utils/imageCompressor';
+import { offlineSyncService } from '../services/offlineSyncService';
 
 interface CatchDetailModalProps {
   catchLog: CatchLog | null;
@@ -239,22 +240,26 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
       syncFormFieldsFromCatch(catchLog);
       setDisplayPhotoUrl(catchLog.photoUrl);
 
-      // Proactively resolve the best fresh photo URL from IndexedDB or server backup ONLY if this catch has a photo
+      // Proactively resolve the best fresh photo URL from IndexedDB or server backup ONLY if this catch has a photo.
+      // Never write temporary blob: URLs back into persisted catch state or Firestore.
       const hasPhoto = Boolean(catchLog.photoUrl || catchLog.photoBlobId);
       if (hasPhoto) {
         import('../utils/indexedDb').then(({ resolvePhotoBlobUrl }) => {
           resolvePhotoBlobUrl(catchLog.id).then((freshUrl) => {
             if (freshUrl) {
               setDisplayPhotoUrl(freshUrl);
-              if (catchLog.photoUrl !== freshUrl) {
-                onUpdate(catchLog.id, { photoUrl: freshUrl });
-              }
             }
           });
         });
       }
     }
   }, [catchLog?.id]);
+
+  React.useEffect(() => {
+    if (catchLog?.photoUrl !== undefined) {
+      setDisplayPhotoUrl(catchLog.photoUrl);
+    }
+  }, [catchLog?.photoUrl]);
 
   if (!catchLog) return null;
 
@@ -378,6 +383,7 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
   const handleRemovePhoto = () => {
     setDisplayPhotoUrl(undefined);
     setConfirmRemovePhoto(false);
+    offlineSyncService.deleteCatchPhotoFromCloud(catchLog.id).catch(() => {});
     onUpdate(
       catchLog.id,
       {
@@ -704,11 +710,12 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
                       const freshUrl = await resolvePhotoBlobUrl(catchLog.id);
                       if (freshUrl && displayPhotoUrl !== freshUrl) {
                         setDisplayPhotoUrl(freshUrl);
-                        onUpdate(catchLog.id, { photoUrl: freshUrl });
+                        return;
                       }
                     } catch (e) {
                       console.warn('Auto-repair catch photo failed:', e);
                     }
+                    setDisplayPhotoUrl(undefined);
                   }}
                 />
 

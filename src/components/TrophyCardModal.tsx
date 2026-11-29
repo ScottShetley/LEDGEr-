@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { CatchLog } from '../types';
 import { compressImageUnder500KB } from '../utils/imageCompressor';
+import { offlineSyncService } from '../services/offlineSyncService';
 
 interface TrophyCardModalProps {
   isOpen: boolean;
@@ -1263,6 +1264,9 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
                         setPhotoUrl('');
                         setPhotoRotation(0);
                         persistFraming({ photoUrl: '', photoRotation: 0 });
+                        if (currentCatch?.id) {
+                          offlineSyncService.deleteCatchPhotoFromCloud(currentCatch.id).catch(() => {});
+                        }
                       }}
                       className="py-2 px-3 rounded-lg bg-slate-800 hover:bg-rose-900/60 text-rose-300 font-mono text-xs font-bold border border-slate-700 transition cursor-pointer"
                     >

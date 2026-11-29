@@ -30,9 +30,16 @@ import {
   LogIn,
   LogOut,
   User as UserIcon,
+  HardDrive,
+  ShieldCheck,
 } from 'lucide-react';
 import { CatchLog, LiveGpsState, BankedMapInfo, BankingProgress } from '../types';
 import { exportCatchesToCsv, exportCatchesToJson } from '../utils/storage';
+import {
+  getDeviceStorageInfo,
+  requestPersistentStorage,
+  DeviceStorageHealth,
+} from '../utils/indexedDb';
 import { AboutModal } from './AboutModal';
 import { offlineMapService, haversineDistanceMiles } from '../services/offlineMapService';
 import { offlineSyncService, SyncDetailedProgress } from '../services/offlineSyncService';
@@ -84,6 +91,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     message: '',
   });
 
+  const [storageHealth, setStorageHealth] = useState<DeviceStorageHealth | null>(null);
+  const [isRequestingPersist, setIsRequestingPersist] = useState(false);
+
+  const refreshStorageHealth = async () => {
+    const info = await getDeviceStorageInfo();
+    setStorageHealth(info);
+  };
+
+  useEffect(() => {
+    refreshStorageHealth();
+  }, [catches.length, photoRepairStatus]);
+
   useEffect(() => {
     const unsub = offlineSyncService.subscribeAuthUser((user) => {
       setCurrentUser(user);
@@ -94,6 +113,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         setIsSyncingCloud(true);
       } else {
         setIsSyncingCloud(false);
+        refreshStorageHealth();
       }
     });
     return () => {
@@ -888,21 +908,54 @@ Answer:
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-            <span className="text-[10px] text-slate-500 uppercase font-bold block">Recorded Catches</span>
+            <span className="text-[10px] text-slate-500 uppercase font-bold block">IndexedDB Catch Ledger</span>
             <div className="text-xl font-black text-white">{catches.length} Saved Logs</div>
             <p className="text-[11px] text-slate-400 font-sans">
-              Stored securely in local browser storage. Works 100% offline without cellular signal.
+              Stored directly in IndexedDB (no 5 MB localStorage cap). Works 100% offline without cellular signal.
             </p>
           </div>
 
           <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-            <span className="text-[10px] text-slate-500 uppercase font-bold block">Telemetry API Connections</span>
-            <div className="flex items-center gap-1.5 text-emerald-400 font-bold text-sm">
-              <CheckCircle className="w-4 h-4" />
-              <span>Open-Meteo & USGS (Live River Data)</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] text-slate-500 uppercase font-bold flex items-center gap-1">
+                <HardDrive className="w-3 h-3 text-sky-400" />
+                Device Offline Storage
+              </span>
+              {storageHealth?.isPersisted ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold">
+                  <ShieldCheck className="w-3 h-3" />
+                  Protected
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isRequestingPersist}
+                  onClick={async () => {
+                    setIsRequestingPersist(true);
+                    await requestPersistentStorage();
+                    await refreshStorageHealth();
+                    setIsRequestingPersist(false);
+                  }}
+                  className="px-2 py-0.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[10px] font-bold cursor-pointer transition"
+                >
+                  {isRequestingPersist ? 'Protecting...' : 'Enable Protection'}
+                </button>
+              )}
+            </div>
+            <div className="text-base font-black text-white">
+              {storageHealth
+                ? `${(storageHealth.usageBytes / (1024 * 1024)).toFixed(1)} MB used`
+                : 'Checking...'}
+              {storageHealth && storageHealth.quotaBytes > 0 && (
+                <span className="text-xs font-semibold text-slate-400 ml-1.5">
+                  / {(storageHealth.quotaBytes / (1024 * 1024 * 1024)).toFixed(1)} GB cap
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-slate-400 font-sans">
-              Auto-enriches catches with barometric pressure, air temp, and river gauge flow.
+              {storageHealth
+                ? `${storageHealth.photoCount} offline photo(s) cached (${(storageHealth.photoBytes / (1024 * 1024)).toFixed(2)} MB) • Syncs to Firebase Cloud Storage when online.`
+                : 'IndexedDB photo outbox + 50-mile offline map tiles.'}
             </p>
           </div>
         </div>

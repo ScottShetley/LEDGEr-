@@ -6,6 +6,10 @@ import {
   getStoredPhotoFromIndexedDB,
   saveCatchToIndexedDB,
   saveAllCatchesToIndexedDB,
+  cacheRemotePhotoToIndexedDB,
+  hydrateCatchesWithStoredPhotos,
+  purgePoisonedPhotosFromIndexedDB,
+  isPoisonedPhotoBlob,
 } from '../utils/indexedDb';
 import {
   auth,
@@ -13,6 +17,9 @@ import {
   fetchCatchesFromFirestore,
   subscribeToUserCatches,
   deleteCatchFromFirestore,
+  uploadCatchPhotoToStorage,
+  getCatchPhotoUrlFromStorage,
+  deleteCatchPhotoFromStorage,
   isFirestoreQuotaExhausted,
   markFirestoreQuotaExhausted,
   disableFirestoreNetwork,
@@ -58,6 +65,11 @@ class OfflineSyncService {
     message: '',
   };
   private firestoreUnsubscribe: (() => void) | null = null;
+  private photoStorageBackend: 'firebase_storage' | 'firestore_inline' | 'unknown' = 'unknown';
+
+  public getPhotoStorageBackend(): 'firebase_storage' | 'firestore_inline' | 'unknown' {
+    return this.photoStorageBackend;
+  }
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -75,16 +87,17 @@ class OfflineSyncService {
         this.notifyStatus();
       });
 
-      // Listen to Firebase Auth state
-      onAuthStateChanged(auth, async (user) => {
-        this.currentUser = user;
-        this.authListeners.forEach((fn) => {
-          try {
-            fn(user);
-          } catch (e) {
-            console.error('Error in auth listener:', e);
-          }
-        });
+      // Listen to Firebase Auth state (skip when Firebase config is absent)
+      if (auth) {
+        onAuthStateChanged(auth, async (user) => {
+          this.currentUser = user;
+          this.authListeners.forEach((fn) => {
+            try {
+              fn(user);
+            } catch (e) {
+              console.error('Error in auth listener:', e);
+            }
+          });
 
         // Detach previous firestore listener if user changed
         if (this.firestoreUnsubscribe) {
@@ -119,7 +132,8 @@ class OfflineSyncService {
         } else {
           this.notifyStatus();
         }
-      });
+        });
+      }
     }
   }
 
@@ -219,27 +233,61 @@ class OfflineSyncService {
    */
   public async mergeCloudCatchesIntoLocal(cloudCatches: CatchLog[]): Promise<CatchLog[]> {
     try {
+      // First purge any poisoned app-logo fallback blobs from IndexedDB so real cloud URLs take effect
+      const purgedCount = await purgePoisonedPhotosFromIndexedDB();
+
       const localCatches = await loadCatchesFromIndexedDB();
       const localMap = new Map<string, CatchLog>(localCatches.map((c) => [c.id, c]));
 
-      let hasNewData = false;
-      for (const cloudCatch of cloudCatches) {
-        let photoUrlToUse = cloudCatch.photoUrl;
+      let hasNewData = purgedCount > 0;
+      const catchesToRecoverFromStorage: CatchLog[] = [];
+      const diagCounts = { storage: 0, inlineData: 0, legacyUploads: 0, empty: 0 };
 
-        // If cloud catch contains a data:image base64 photo, cache it in local IndexedDB
-        if (cloudCatch.photoUrl && cloudCatch.photoUrl.startsWith('data:image/')) {
-          try {
-            const res = await fetch(cloudCatch.photoUrl);
-            const blob = await res.blob();
-            await saveCatchToIndexedDB(cloudCatch, blob);
-          } catch {}
-        } else if (cloudCatch.photoUrl && cloudCatch.photoUrl.startsWith('blob:')) {
-          // A blob: URL from another device is invalid locally
-          const localPhoto = await getStoredPhotoFromIndexedDB(cloudCatch.id);
-          if (!localPhoto?.blob) {
-            photoUrlToUse = '';
-          }
+      for (const cloudCatch of cloudCatches) {
+        let photoUrlToUse = cloudCatch.photoUrl || '';
+        const existingLocalPhoto = await getStoredPhotoFromIndexedDB(cloudCatch.id);
+        const hasValidLocalBlob =
+          Boolean(existingLocalPhoto?.blob) && !(await isPoisonedPhotoBlob(existingLocalPhoto?.blob));
+
+        // Diagnostic breakdown of cloud photo URLs
+        if (photoUrlToUse.startsWith('https://')) {
+          diagCounts.storage++;
+        } else if (photoUrlToUse.startsWith('data:image/')) {
+          diagCounts.inlineData++;
+        } else if (photoUrlToUse.startsWith('/uploads/')) {
+          diagCounts.legacyUploads++;
+        } else {
+          diagCounts.empty++;
         }
+
+        // If cloud catch contains a data:image base64 photo, cache its Blob in local IndexedDB
+        if (photoUrlToUse.startsWith('data:image/')) {
+          if (!hasValidLocalBlob) {
+            try {
+              const res = await fetch(photoUrlToUse);
+              const blob = await res.blob();
+              if (!(await isPoisonedPhotoBlob(blob))) {
+                await saveCatchToIndexedDB(cloudCatch, blob);
+              }
+            } catch {}
+          }
+        } else if (photoUrlToUse.startsWith('https://')) {
+          // Permanent Firebase Cloud Storage URL: cache Blob locally in background so it works offline later
+          if (!hasValidLocalBlob || existingLocalPhoto?.permanentUrl !== photoUrlToUse) {
+            cacheRemotePhotoToIndexedDB(cloudCatch.id, photoUrlToUse).catch(() => {});
+          }
+        } else if (photoUrlToUse.startsWith('blob:') || photoUrlToUse.startsWith('/uploads/')) {
+          // Ephemeral /uploads/ or another device's blob: URL will not exist after container restart or on another origin
+          if (!hasValidLocalBlob) {
+            photoUrlToUse = '';
+            catchesToRecoverFromStorage.push(cloudCatch);
+          }
+        } else if (!photoUrlToUse && !hasValidLocalBlob) {
+          catchesToRecoverFromStorage.push(cloudCatch);
+        }
+
+        const isPermanentUrl = (url?: string) =>
+          Boolean(url && (url.startsWith('https://') || url.startsWith('data:image/')));
 
         const existing = localMap.get(cloudCatch.id);
         if (!existing) {
@@ -251,18 +299,36 @@ class OfflineSyncService {
           if (existing.isSynced === false) {
             continue;
           }
-          // Prioritize local photo if present and valid, falling back to cloud photo
-          const bestPhoto = existing.photoUrl || photoUrlToUse || '';
+
+          // Prefer permanent cloud URL (https:// or data:image/) for durable storage;
+          // never let a dead /uploads/... or stale blob: URL shadow a valid cloud photo!
+          let durablePhotoUrl = '';
+          if (isPermanentUrl(photoUrlToUse)) {
+            durablePhotoUrl = photoUrlToUse;
+          } else if (isPermanentUrl(existing.photoUrl)) {
+            durablePhotoUrl = existing.photoUrl!;
+          } else if (existingLocalPhoto?.permanentUrl && isPermanentUrl(existingLocalPhoto.permanentUrl)) {
+            durablePhotoUrl = existingLocalPhoto.permanentUrl;
+          } else {
+            durablePhotoUrl = photoUrlToUse || (existing.photoUrl?.startsWith('/uploads/') ? '' : existing.photoUrl || '');
+          }
+
           localMap.set(cloudCatch.id, {
             ...existing,
             ...cloudCatch,
-            photoBlobId: existing.photoBlobId || cloudCatch.photoBlobId,
-            photoUrl: bestPhoto,
+            photoBlobId: existing.photoBlobId || cloudCatch.photoBlobId || existingLocalPhoto?.id,
+            photoUrl: durablePhotoUrl,
             photoRotation: existing.photoRotation !== undefined ? existing.photoRotation : cloudCatch.photoRotation,
             isSynced: true,
           });
           hasNewData = true;
         }
+      }
+
+      if (cloudCatches.length > 0) {
+        console.info(
+          `[CloudSync] Loaded ${cloudCatches.length} catches — Photos: ${diagCounts.storage} Firebase Storage, ${diagCounts.inlineData} inline, ${diagCounts.legacyUploads} legacy /uploads, ${diagCounts.empty} none.`
+        );
       }
 
       const merged = Array.from(localMap.values()).sort(
@@ -271,24 +337,74 @@ class OfflineSyncService {
 
       if (hasNewData) {
         await saveAllCatchesToIndexedDB(merged);
-        try {
-          const { saveCatches } = await import('../utils/storage');
-          saveCatches(merged);
-        } catch {}
+        const hydrated = await hydrateCatchesWithStoredPhotos(merged);
 
         this.catchesListeners.forEach((fn) => {
           try {
-            fn(merged);
+            fn(hydrated);
           } catch (e) {
             console.error('Error updating catches listeners:', e);
           }
         });
+
+        // In background, attempt to recover any missing or legacy /uploads/ photos from Firebase Cloud Storage
+        if (this.currentUser && this.isOnline && catchesToRecoverFromStorage.length > 0) {
+          this.recoverMissingPhotosFromStorage(this.currentUser.uid, catchesToRecoverFromStorage).catch(
+            () => {}
+          );
+        }
+
+        return hydrated;
+      }
+
+      if (this.currentUser && this.isOnline && catchesToRecoverFromStorage.length > 0) {
+        this.recoverMissingPhotosFromStorage(this.currentUser.uid, catchesToRecoverFromStorage).catch(
+          () => {}
+        );
       }
 
       return merged;
     } catch (err) {
       console.error('Error merging cloud catches:', err);
       return [];
+    }
+  }
+
+  /**
+   * Background recovery pass: checks Firebase Cloud Storage at users/{uid}/catches/{catchId}.jpg
+   * for catches whose Firestore photoUrl is missing or points to a wiped ephemeral /uploads/ path.
+   */
+  private async recoverMissingPhotosFromStorage(
+    userId: string,
+    candidates: CatchLog[]
+  ): Promise<void> {
+    let recoveredAny = false;
+
+    for (const c of candidates) {
+      try {
+        const storageUrl = await getCatchPhotoUrlFromStorage(userId, c.id);
+        if (storageUrl) {
+          await markCatchAsSyncedInIndexedDB(c.id, storageUrl);
+          cacheRemotePhotoToIndexedDB(c.id, storageUrl).catch(() => {});
+          if (!isFirestoreQuotaExhausted()) {
+            uploadCatchToFirestore(userId, { ...c, photoUrl: storageUrl }).catch(() => {});
+          }
+          recoveredAny = true;
+        }
+      } catch {
+        // ignore missing objects
+      }
+    }
+
+    if (recoveredAny) {
+      const refreshed = await loadCatchesFromIndexedDB();
+      this.catchesListeners.forEach((fn) => {
+        try {
+          fn(refreshed);
+        } catch (e) {
+          console.error('Error updating catches listeners after storage recovery:', e);
+        }
+      });
     }
   }
 
@@ -380,46 +496,84 @@ class OfflineSyncService {
           message: `Syncing catch ${i + 1} of ${catchesToPush.length}: ${catchLog.species || 'Catfish'}...`,
         });
 
-        // Convert photo into a cloud-safe self-contained data URL (< 220KB)
+        // Upload photo to Firebase Cloud Storage (permanent GCS bucket) when available,
+        // with automatic fallback to compressed inline data URL if Storage isn't enabled yet.
         try {
           const photoRecord = await getStoredPhotoFromIndexedDB(catchLog.id);
-          if (photoRecord?.blob) {
-            const cloudDataUrl = await compressForCloudSync(photoRecord.blob);
-            if (cloudDataUrl) {
-              permanentPhotoUrl = cloudDataUrl;
+          const alreadyPermanentUrl =
+            photoRecord?.isSynced &&
+            photoRecord.permanentUrl &&
+            photoRecord.permanentUrl.startsWith('https://');
+
+          if (alreadyPermanentUrl && photoRecord?.permanentUrl) {
+            permanentPhotoUrl = photoRecord.permanentUrl;
+            this.photoStorageBackend = 'firebase_storage';
+          } else {
+            let blobToUpload: Blob | null = photoRecord?.blob ?? null;
+
+            if (
+              !blobToUpload &&
+              catchLog.photoUrl &&
+              (catchLog.photoUrl.startsWith('data:image/') || catchLog.photoUrl.startsWith('blob:'))
+            ) {
+              try {
+                const res = await fetch(catchLog.photoUrl);
+                blobToUpload = await res.blob();
+              } catch {
+                // ignore
+              }
             }
-          } else if (
-            catchLog.photoUrl &&
-            (catchLog.photoUrl.startsWith('data:image/') || catchLog.photoUrl.startsWith('blob:'))
-          ) {
-            const cloudDataUrl = await compressForCloudSync(catchLog.photoUrl);
-            if (cloudDataUrl) {
-              permanentPhotoUrl = cloudDataUrl;
+
+            if (blobToUpload && blobToUpload.size > 0 && !(await isPoisonedPhotoBlob(blobToUpload))) {
+              try {
+                const downloadUrl = await uploadCatchPhotoToStorage(userId, catchLog.id, blobToUpload);
+                permanentPhotoUrl = downloadUrl;
+                this.photoStorageBackend = 'firebase_storage';
+              } catch (storageErr: any) {
+                // Firebase Storage not enabled yet or temporarily unavailable — gracefully fall back
+                console.warn(
+                  `Firebase Cloud Storage unavailable for ${catchLog.id} (falling back to inline Firestore sync):`,
+                  storageErr?.code || storageErr?.message || storageErr
+                );
+                this.photoStorageBackend = 'firestore_inline';
+                const cloudDataUrl = await compressForCloudSync(blobToUpload);
+                if (cloudDataUrl) {
+                  permanentPhotoUrl = cloudDataUrl;
+                }
+              }
             }
           }
         } catch (photoErr) {
-          console.warn(`Photo cloud compression skipped for ${catchLog.id}:`, photoErr);
+          console.warn(`Photo cloud sync skipped for ${catchLog.id}:`, photoErr);
         }
 
-        // Avoid persisting dead foreign blob URLs to Firestore
-        if (permanentPhotoUrl && permanentPhotoUrl.startsWith('blob:')) {
-          const localRecord = await getStoredPhotoFromIndexedDB(catchLog.id);
-          if (!localRecord?.blob) {
-            permanentPhotoUrl = '';
+        // Never persist ephemeral blob: URLs to Firestore — and NEVER wipe an existing cloud photo
+        // if a local blob couldn't be resolved (leave photoUrl undefined so Firestore merge keeps it).
+        let photoUrlForFirestore: string | undefined = permanentPhotoUrl;
+        if (photoUrlForFirestore && photoUrlForFirestore.startsWith('blob:')) {
+          const existingPhotoRec = await getStoredPhotoFromIndexedDB(catchLog.id).catch(() => null);
+          if (
+            existingPhotoRec?.permanentUrl &&
+            (existingPhotoRec.permanentUrl.startsWith('https://') ||
+              existingPhotoRec.permanentUrl.startsWith('data:image/'))
+          ) {
+            photoUrlForFirestore = existingPhotoRec.permanentUrl;
+          } else {
+            photoUrlForFirestore = undefined;
           }
         }
 
         try {
           const preparedCatch: CatchLog = {
             ...catchLog,
-            photoUrl: permanentPhotoUrl,
+            photoUrl: photoUrlForFirestore,
             isSynced: true,
             syncedAt: Date.now(),
           };
 
           // Upload catch document to Firestore under users/{userId}/catches/{catchId}
           await uploadCatchToFirestore(userId, preparedCatch);
-          await markCatchAsSyncedInIndexedDB(catchLog.id, permanentPhotoUrl);
+          await markCatchAsSyncedInIndexedDB(catchLog.id, photoUrlForFirestore);
           pushedCount++;
         } catch (uploadErr: any) {
           const errString = uploadErr?.message || String(uploadErr);
@@ -643,10 +797,6 @@ class OfflineSyncService {
       }
 
       const allUpdated = await loadCatchesFromIndexedDB();
-      try {
-        const { saveCatches } = await import('../utils/storage');
-        saveCatches(allUpdated);
-      } catch {}
 
       this.catchesListeners.forEach((fn) => {
         try {
@@ -674,11 +824,10 @@ class OfflineSyncService {
     totalPhotosFound: number;
   }> {
     try {
+      await purgePoisonedPhotosFromIndexedDB();
       const { repairAndResyncLocalCatches } = await import('../utils/indexedDb');
-      const { saveCatches } = await import('../utils/storage');
 
       const result = await repairAndResyncLocalCatches();
-      saveCatches(result.catches);
 
       this.catchesListeners.forEach((fn) => {
         try {
@@ -732,13 +881,20 @@ class OfflineSyncService {
     return preparedLog;
   }
 
+  public async deleteCatchPhotoFromCloud(catchId: string): Promise<void> {
+    if (this.currentUser && !isFirestoreQuotaExhausted()) {
+      await deleteCatchPhotoFromStorage(this.currentUser.uid, catchId).catch(() => {});
+    }
+  }
+
   public async deleteCatchEverywhere(catchId: string): Promise<void> {
     if (this.currentUser && !isFirestoreQuotaExhausted()) {
-      try {
-        await deleteCatchFromFirestore(this.currentUser.uid, catchId);
-      } catch (err) {
-        console.warn('Could not delete catch from Firestore:', err);
-      }
+      await Promise.allSettled([
+        deleteCatchFromFirestore(this.currentUser.uid, catchId).catch((err) => {
+          console.warn('Could not delete catch from Firestore:', err);
+        }),
+        deleteCatchPhotoFromStorage(this.currentUser.uid, catchId).catch(() => {}),
+      ]);
     }
   }
 

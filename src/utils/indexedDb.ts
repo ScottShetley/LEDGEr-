@@ -9,6 +9,107 @@ const STORES = {
   PHOTOS: 'photos',
 } as const;
 
+// Known SHA-256 digests and sizes of static app logos that older Service Workers
+// could mistakenly return as HTTP 200 fallbacks when an image fetch failed.
+const APP_ICON_SHA256_SET = new Set<string>([
+  'bc7ceb8910fcc20326396082cdd04a71beb7e50be1ce01a7cff2f5f17df2f3f3', // /icon-192.png (10141 B)
+  'b9c7243310ec5d34a2bc0116077402100840cff7aca02b12c898e3165f54d122', // /icon-512.png (32352 B)
+  'a4c12e9e0fbec594444c6328493d6b475ea8f71cf3f2ca2091b2dfb4e560018e', // /icon-maskable-192.png (9025 B)
+  '1112e0ed4da0fd089ccb472076e708c73301bc1990f4bfd7364e91b0daefc37b', // /apple-touch-icon.png
+]);
+const APP_ICON_SIZES = new Set<number>([10141, 32352, 9025]);
+
+function isLikelyPoisonedBlobSync(blob?: Blob | null): boolean {
+  if (!blob || blob.size === 0) return true;
+  if (blob.type && !blob.type.startsWith('image/')) return true;
+  if (blob.type === 'image/png' && APP_ICON_SIZES.has(blob.size)) return true;
+  return false;
+}
+
+export async function isPoisonedPhotoBlob(blob?: Blob | null): Promise<boolean> {
+  if (!blob || blob.size === 0) return true;
+  if (blob.type && !blob.type.startsWith('image/')) return true;
+  // Fast path for non-matching sizes (normal photos are JPEGs or larger/different-sized PNGs)
+  if (blob.type === 'image/png' && APP_ICON_SIZES.has(blob.size)) {
+    try {
+      if (typeof crypto !== 'undefined' && crypto.subtle) {
+        const buf = await blob.arrayBuffer();
+        const digest = await crypto.subtle.digest('SHA-256', buf);
+        const hex = Array.from(new Uint8Array(digest))
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('');
+        return APP_ICON_SHA256_SET.has(hex);
+      }
+      return true;
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Scan IndexedDB STORES.PHOTOS and purge any poisoned app-logo fallback blobs
+ * or non-image HTML responses accidentally cached by older Service Workers.
+ * Restores the underlying permanent cloud photoUrl on the catch record when available.
+ */
+export async function purgePoisonedPhotosFromIndexedDB(): Promise<number> {
+  try {
+    const db = await getIndexedDB();
+    const allPhotos = await getAllStoredPhotosFromIndexedDB();
+    const poisonedIds: string[] = [];
+    const restoreUrlByCatchId = new Map<string, string>();
+
+    for (const rec of allPhotos) {
+      const poisoned = await isPoisonedPhotoBlob(rec.blob);
+      if (poisoned) {
+        poisonedIds.push(rec.id);
+        if (
+          rec.catchId &&
+          rec.permanentUrl &&
+          (rec.permanentUrl.startsWith('https://') || rec.permanentUrl.startsWith('data:image/'))
+        ) {
+          restoreUrlByCatchId.set(rec.catchId, rec.permanentUrl);
+        }
+      }
+    }
+
+    if (poisonedIds.length === 0) return 0;
+
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction([STORES.PHOTOS, STORES.CATCHES], 'readwrite');
+      const photoStore = tx.objectStore(STORES.PHOTOS);
+      const catchStore = tx.objectStore(STORES.CATCHES);
+
+      for (const pid of poisonedIds) {
+        photoStore.delete(pid);
+      }
+
+      for (const [catchId, permUrl] of restoreUrlByCatchId.entries()) {
+        const getReq = catchStore.get(catchId);
+        getReq.onsuccess = () => {
+          const item = getReq.result as CatchLog | undefined;
+          if (item && (!item.photoUrl || item.photoUrl.startsWith('blob:'))) {
+            item.photoUrl = permUrl;
+            catchStore.put(item);
+          }
+        };
+      }
+
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+
+    console.info(
+      `[PhotoRepair] Purged ${poisonedIds.length} corrupted/logo fallback blob(s) from local photo cache.`
+    );
+    return poisonedIds.length;
+  } catch (err) {
+    console.warn('Could not scan/purge poisoned photos from IndexedDB:', err);
+    return 0;
+  }
+}
+
 let dbPromise: Promise<IDBDatabase> | null = null;
 
 /**
@@ -148,7 +249,7 @@ export async function hydrateCatchesWithStoredPhotos(catches: CatchLog[]): Promi
 
         const hydrated = catches.map((c) => {
           const rec = photoMapByCatchId.get(c.id) || (c.photoBlobId ? photoMapById.get(c.photoBlobId) : undefined);
-          if (rec && rec.blob) {
+          if (rec && rec.blob && rec.blob.size > 0 && !isLikelyPoisonedBlobSync(rec.blob)) {
             // Always prefer active live object URL from IndexedDB for zero-lag offline display
             try {
               const freshUrl = URL.createObjectURL(rec.blob);
@@ -161,6 +262,18 @@ export async function hydrateCatchesWithStoredPhotos(catches: CatchLog[]): Promi
             } catch (e) {
               console.warn('Could not create Object URL for photo:', e);
             }
+          }
+          // If local blob was poisoned, fall back to any durable https:// or data:image/ URL
+          if (
+            rec &&
+            isLikelyPoisonedBlobSync(rec.blob) &&
+            rec.permanentUrl &&
+            (rec.permanentUrl.startsWith('https://') || rec.permanentUrl.startsWith('data:image/'))
+          ) {
+            return {
+              ...c,
+              photoUrl: rec.permanentUrl,
+            };
           }
           return c;
         });
@@ -187,12 +300,18 @@ export async function resolvePhotoBlobUrl(idOrCatchId: string): Promise<string |
     (await getStoredPhotoFromIndexedDB(`catch-${cleanId}`)) ||
     (await getStoredPhotoFromIndexedDB(cleanId));
 
-  if (record && record.blob) {
+  if (record && record.blob && !(await isPoisonedPhotoBlob(record.blob))) {
     try {
       return URL.createObjectURL(record.blob);
     } catch {
       // fallback
     }
+  }
+  if (
+    record?.permanentUrl &&
+    (record.permanentUrl.startsWith('https://') || record.permanentUrl.startsWith('data:image/'))
+  ) {
+    return record.permanentUrl;
   }
 
   // Self-heal: fetch from server photo backup and persist to IndexedDB
@@ -400,26 +519,40 @@ export async function repairAndResyncLocalCatches(): Promise<{
         }
       }
 
-      if (photoRecord && photoRecord.blob) {
+      const isPermanentUrl = (u?: string) =>
+        Boolean(u && (u.startsWith('https://') || u.startsWith('data:image/')));
+
+      if (photoRecord && photoRecord.blob && !isLikelyPoisonedBlobSync(photoRecord.blob)) {
         try {
           freshUrl = URL.createObjectURL(photoRecord.blob);
           wasRepaired = true;
         } catch {}
       }
 
-      const updated: CatchLog = {
+      const durablePhotoUrl = isPermanentUrl(photoRecord?.permanentUrl)
+        ? photoRecord!.permanentUrl
+        : isPermanentUrl(c.photoUrl)
+        ? c.photoUrl
+        : freshUrl;
+
+      const updatedForUi: CatchLog = {
         ...c,
         photoUrl: freshUrl,
         photoBlobId: photoRecord?.id || c.photoBlobId,
         photoSizeBytes: photoRecord?.sizeBytes || c.photoSizeBytes,
       };
 
+      const updatedForDb: CatchLog = {
+        ...updatedForUi,
+        photoUrl: durablePhotoUrl,
+      };
+
       if (wasRepaired) {
         repairedCount++;
-        catchesToUpdate.push(updated);
+        catchesToUpdate.push(updatedForDb);
       }
 
-      updatedCatches.push(updated);
+      updatedCatches.push(updatedForUi);
     }
 
     // Now execute all writes in a single, focused, synchronous IndexedDB transaction
@@ -646,4 +779,133 @@ export async function clearAllIndexedDB(): Promise<void> {
     transaction.oncomplete = () => resolve();
     transaction.onerror = (e) => reject((e.target as IDBTransaction).error);
   });
+}
+
+/**
+ * Request persistent browser storage so Android/Chrome will not automatically evict
+ * offline catches, photos, or 50-mile banked satellite tiles under low disk pressure.
+ */
+export async function requestPersistentStorage(): Promise<boolean> {
+  if (typeof navigator === 'undefined' || !navigator.storage) {
+    return false;
+  }
+  try {
+    if (navigator.storage.persisted) {
+      const alreadyPersisted = await navigator.storage.persisted();
+      if (alreadyPersisted) return true;
+    }
+    if (navigator.storage.persist) {
+      return await navigator.storage.persist();
+    }
+  } catch (err) {
+    console.warn('Could not request persistent storage:', err);
+  }
+  return false;
+}
+
+export interface DeviceStorageHealth {
+  usageBytes: number;
+  quotaBytes: number;
+  isPersisted: boolean;
+  photoCount: number;
+  photoBytes: number;
+}
+
+/**
+ * Inspect real browser storage quota, current usage, persistence protection, and cached photos
+ */
+export async function getDeviceStorageInfo(): Promise<DeviceStorageHealth> {
+  let usageBytes = 0;
+  let quotaBytes = 0;
+  let isPersisted = false;
+
+  if (typeof navigator !== 'undefined' && navigator.storage) {
+    try {
+      if (navigator.storage.estimate) {
+        const est = await navigator.storage.estimate();
+        usageBytes = est.usage ?? 0;
+        quotaBytes = est.quota ?? 0;
+      }
+      if (navigator.storage.persisted) {
+        isPersisted = await navigator.storage.persisted();
+      }
+    } catch {
+      // ignore unsupported browser APIs
+    }
+  }
+
+  let photoCount = 0;
+  let photoBytes = 0;
+  try {
+    const photos = await getAllStoredPhotosFromIndexedDB();
+    photoCount = photos.length;
+    photoBytes = photos.reduce((sum, p) => sum + (p.sizeBytes || p.blob?.size || 0), 0);
+  } catch {
+    // ignore
+  }
+
+  return {
+    usageBytes,
+    quotaBytes,
+    isPersisted,
+    photoCount,
+    photoBytes,
+  };
+}
+
+/**
+ * Download a remote Firebase Cloud Storage photo and cache its Blob in IndexedDB
+ * so catches synced from another device stay viewable 100% offline on future trips.
+ */
+export async function cacheRemotePhotoToIndexedDB(
+  catchId: string,
+  remoteUrl: string
+): Promise<string | null> {
+  if (!catchId || !remoteUrl || !remoteUrl.startsWith('http')) return null;
+  if (typeof window === 'undefined' || !navigator.onLine) return null;
+
+  try {
+    const existing = await getStoredPhotoFromIndexedDB(catchId);
+    if (
+      existing?.blob &&
+      existing.permanentUrl === remoteUrl &&
+      !(await isPoisonedPhotoBlob(existing.blob))
+    ) {
+      return URL.createObjectURL(existing.blob);
+    }
+
+    const res = await fetch(remoteUrl, { cache: 'no-store' });
+    if (!res.ok) return null;
+    if (res.url && res.url.includes('/icon-192.png')) return null;
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType && !contentType.startsWith('image/')) return null;
+
+    const blob = await res.blob();
+    if (!blob || blob.size === 0) return null;
+    if (await isPoisonedPhotoBlob(blob)) return null;
+
+    const db = await getIndexedDB();
+    const photoId = `photo-${catchId}`;
+    const photoRecord: StoredPhotoRecord = {
+      id: photoId,
+      catchId,
+      blob,
+      mimeType: blob.type || 'image/jpeg',
+      sizeBytes: blob.size,
+      createdAt: Date.now(),
+      isSynced: true,
+      permanentUrl: remoteUrl,
+    };
+
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction([STORES.PHOTOS], 'readwrite');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.objectStore(STORES.PHOTOS).put(photoRecord);
+    });
+
+    return URL.createObjectURL(blob);
+  } catch {
+    return null;
+  }
 }

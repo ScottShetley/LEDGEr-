@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ledger-pwa-v3';
+const CACHE_NAME = 'ledger-pwa-v5';
 const MAP_TILES_CACHE = 'bigguy-map-tiles-v1';
 
 const PRECACHE_ASSETS = [
@@ -57,15 +57,15 @@ function isMapTileRequest(url) {
   );
 }
 
-// Fetch: Network-first for dynamic app code, Cache-first for Map tiles and offline images
+// Fetch: Network-first for dynamic app code, Cache-first for Map tiles and same-origin static assets
 self.addEventListener('fetch', (event) => {
   // Only handle GET requests
   if (event.request.method !== 'GET') return;
 
   const url = new URL(event.request.url);
 
-  // Skip chrome-extension schemes
-  if (url.protocol.startsWith('chrome-extension')) return;
+  // Skip non-HTTP(S) schemes (chrome-extension, blob, data)
+  if (!url.protocol.startsWith('http')) return;
 
   // 1. SPECIFIC MAP TILE INTERCEPTOR (Cache-First with offline resilience)
   if (isMapTileRequest(url)) {
@@ -99,7 +99,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Cache-first for images and static media assets
+  // Never intercept cross-origin requests (Firebase Storage, Firestore, Auth, reCAPTCHA, Weather, USGS),
+  // dynamic backend /api/ routes, or ephemeral /uploads/ catch photos — let the browser and SDK handle them natively.
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/uploads/')
+  ) {
+    return;
+  }
+
+  // 2. Cache-first for same-origin static app icons/assets only (NEVER substitute /icon-192.png on failure)
   if (
     event.request.destination === 'image' ||
     url.pathname.endsWith('.png') ||
@@ -113,7 +123,11 @@ self.addEventListener('fetch', (event) => {
         if (cachedResponse) return cachedResponse;
         return fetch(event.request)
           .then((networkResponse) => {
-            if (networkResponse && (networkResponse.status === 200 || networkResponse.type === 'opaque' || networkResponse.status === 0)) {
+            if (
+              networkResponse &&
+              networkResponse.status === 200 &&
+              (networkResponse.headers.get('content-type') || '').startsWith('image/')
+            ) {
               const responseClone = networkResponse.clone();
               caches.open(CACHE_NAME).then((cache) => {
                 cache.put(event.request, responseClone);
@@ -121,7 +135,14 @@ self.addEventListener('fetch', (event) => {
             }
             return networkResponse;
           })
-          .catch(() => caches.match('/icon-192.png'));
+          .catch(
+            () =>
+              new Response('Image unavailable offline', {
+                status: 503,
+                statusText: 'Service Unavailable',
+                headers: { 'Content-Type': 'text/plain' },
+              })
+          );
       })
     );
     return;

@@ -10,27 +10,24 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 );
 
-// Register Service Worker for PWA offline capabilities
-if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
+// Register Service Worker for PWA offline capabilities and immediately check for updates
+if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register('/sw.js')
       .then((registration) => {
-        console.log('Tactical PWA ServiceWorker registered successfully:', registration.scope);
+        registration.update().catch(() => {});
+        if (process.env.NODE_ENV === 'production') {
+          console.log('Tactical PWA ServiceWorker registered successfully:', registration.scope);
+        } else {
+          console.log('PWA ServiceWorker ready:', registration.scope);
+        }
       })
       .catch((err) => {
-        console.warn('ServiceWorker registration error:', err);
+        if (process.env.NODE_ENV === 'production') {
+          console.warn('ServiceWorker registration error:', err);
+        }
       });
-  });
-} else if ('serviceWorker' in navigator) {
-  // Also register in dev preview if supported
-  window.addEventListener('load', () => {
-    navigator.serviceWorker
-      .register('/sw.js')
-      .then((registration) => {
-        console.log('PWA ServiceWorker ready:', registration.scope);
-      })
-      .catch(() => {});
   });
 }
 

@@ -119,63 +119,50 @@ export function purgeTestCatches(): CatchLog[] {
   return [];
 }
 
+/**
+ * One-time reader for legacy catches stored in localStorage before IndexedDB-only migration.
+ * Once migrated into IndexedDB, legacy localStorage catches are cleared to avoid the 5MB cap.
+ */
 export function loadCatches(): CatchLog[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify([]));
-      return [];
-    }
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      let migrated = false;
-      const realCatches = parsed
+      return parsed
         .filter((c: CatchLog) => !c.id.startsWith('sample-'))
         .map((c: CatchLog) => {
           if (!c.isBait && c.baitRig) {
             const normalized = normalizeBaitName(c.baitRig);
             if (normalized !== c.baitRig) {
-              migrated = true;
               return { ...c, baitRig: normalized };
             }
           }
           return c;
         });
-
-      if (migrated || realCatches.length !== parsed.length) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(realCatches));
-        saveAllCatchesToIndexedDB(realCatches).catch(() => {});
-      }
-      return realCatches;
     }
     return [];
   } catch (err) {
-    console.error('Failed to parse stored catches from localStorage:', err);
+    console.error('Failed to parse legacy catches from localStorage:', err);
     return [];
   }
 }
 
-export function saveCatches(catches: CatchLog[]): void {
-  // 1. Always prioritize IndexedDB (unlimited storage, safe from localStorage 5MB quota)
-  saveAllCatchesToIndexedDB(catches).catch((e) => {
-    console.warn('Could not mirror to IndexedDB:', e);
-  });
-
-  // 2. Mirror to localStorage safely (strip large base64 data URLs to prevent QuotaExceededError)
+export function clearLegacyLocalStorageCatches(): void {
   try {
-    const lightweightCatches = catches.map((c) => {
-      if (c.photoUrl && c.photoUrl.startsWith('data:image/') && c.photoUrl.length > 50000) {
-        return {
-          ...c,
-          photoUrl: '', // IndexedDB retains the full photo blob and live object URL
-        };
-      }
-      return c;
-    });
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(lightweightCatches));
-  } catch (err) {
-    console.warn('LocalStorage quota limit reached (harmless - IndexedDB maintains full photos):', err);
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore
   }
+}
+
+export function saveCatches(catches: CatchLog[]): void {
+  // IndexedDB is the single local source of truth (avoids localStorage 5MB quota & main-thread lag)
+  saveAllCatchesToIndexedDB(catches)
+    .then(() => clearLegacyLocalStorageCatches())
+    .catch((e) => {
+      console.warn('Could not persist catches to IndexedDB:', e);
+    });
 }
 
 export function addCatch(item: CatchLog, photoBlob?: Blob | null): CatchLog[] {
@@ -183,13 +170,10 @@ export function addCatch(item: CatchLog, photoBlob?: Blob | null): CatchLog[] {
     ...item,
     baitRig: !item.isBait && item.baitRig ? normalizeBaitName(item.baitRig) : item.baitRig,
   };
-  const existing = loadCatches();
-  const updated = [normalizedItem, ...existing];
-  saveCatches(updated);
   saveCatchToIndexedDB(normalizedItem, photoBlob).catch((e) => {
     console.warn('Could not save single catch to IndexedDB:', e);
   });
-  return updated;
+  return [normalizedItem];
 }
 
 export async function updateCatch(
@@ -203,8 +187,9 @@ export async function updateCatch(
       ? { baitRig: normalizeBaitName(updates.baitRig) }
       : {}),
   };
-  // If photoBlob was not provided but updates.photoUrl is a data URL, convert it to a Blob
-  if (!photoBlob && updates.photoUrl && updates.photoUrl.startsWith('data:image/')) {
+
+  // If photoBlob was not provided (undefined) and updates.photoUrl is a data URL, convert it to a Blob
+  if (photoBlob === undefined && updates.photoUrl && updates.photoUrl.startsWith('data:image/')) {
     try {
       const res = await fetch(updates.photoUrl);
       photoBlob = await res.blob();
@@ -213,21 +198,9 @@ export async function updateCatch(
     }
   }
 
-  let existing = loadCatches();
-  let found = existing.some((item) => item.id === id);
-
-  // If catch is not in localStorage, check IndexedDB
-  if (!found) {
-    try {
-      const idbCatches = await loadCatchesFromIndexedDB();
-      if (idbCatches && idbCatches.length > 0) {
-        existing = idbCatches;
-        found = existing.some((item) => item.id === id);
-      }
-    } catch {}
-  }
-
+  const existing = await loadCatchesFromIndexedDB();
   let updatedCatch: CatchLog | undefined;
+
   const updated = existing.map((item) => {
     if (item.id === id) {
       updatedCatch = {
@@ -241,8 +214,6 @@ export async function updateCatch(
     return item;
   });
 
-  saveCatches(updated);
-
   if (updatedCatch) {
     try {
       const res = await updateCatchInIndexedDB(
@@ -254,24 +225,25 @@ export async function updateCatch(
         await saveCatchToIndexedDB(updatedCatch, photoBlob).catch(() => {});
       }
     } catch (e) {
-      console.warn('Could not mirror updated catch to IndexedDB via updateCatchInIndexedDB, attempting full save:', e);
+      console.warn('Could not update catch in IndexedDB via updateCatchInIndexedDB, attempting full save:', e);
       await saveCatchToIndexedDB(updatedCatch, photoBlob).catch(() => {});
     }
   }
 
+  clearLegacyLocalStorageCatches();
   return updated;
 }
 
-export function deleteCatch(id: string): CatchLog[] {
-  const existing = loadCatches();
-  const updated = existing.filter(item => item.id !== id);
-  saveCatches(updated);
-  deleteCatchFromIndexedDB(id).catch(() => {});
-  return updated;
+export async function deleteCatch(id: string): Promise<CatchLog[]> {
+  await deleteCatchFromIndexedDB(id).catch((e) => {
+    console.warn('Could not delete catch from IndexedDB:', e);
+  });
+  clearLegacyLocalStorageCatches();
+  return await loadCatchesFromIndexedDB();
 }
 
 export function clearAllCatches(): CatchLog[] {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify([]));
+  clearLegacyLocalStorageCatches();
   clearAllIndexedDB().catch(() => {});
   return [];
 }
