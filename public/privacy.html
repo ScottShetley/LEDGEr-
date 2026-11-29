@@ -153,19 +153,19 @@
       <span class="badge">Google Play Store & PWA Data Safety Compliance</span>
       <h1>LEDGEr Privacy Policy</h1>
       <p class="subhead">Tactical River Catch Log & Offline Map Ledger &bull; Published by BIGGUY_littleboat (David Scott Shetley)</p>
-      <p class="subhead" style="margin-top: 4px;">Last Updated: September 30, 2026 &bull; Effective Date: September 30, 2026</p>
+      <p class="subhead" style="margin-top: 4px;">Last Updated: November 29, 2026 &bull; Effective Date: November 29, 2026</p>
     </header>
 
     <div class="highlight-card">
       <strong style="color: #34d399;">🛡️ The Angler's Privacy Principle:</strong>
       <p style="margin: 8px 0 0;">
-        Anglers keep their honey holes and river waypoints sacred. <strong>LEDGEr does NOT sell, track, or share your secret fishing spots, catch coordinates, weights, or catch photos with advertisers, data brokers, or third parties.</strong> All core records are stored offline-first in your device's local memory (IndexedDB and CacheStorage).
+        Anglers keep their honey holes and river waypoints sacred. <strong>LEDGEr does NOT sell, track, or share your secret fishing spots, catch coordinates, weights, or catch photos with advertisers, data brokers, or public feeds.</strong> All core records are stored offline-first in your device's local IndexedDB and CacheStorage. Optional Google Sign-In enables private, user-isolated cloud backup and cross-device sync strictly for your own account.
       </p>
     </div>
 
     <h2>1. Overview & Architecture</h2>
     <p>
-      This Privacy Policy applies to the <strong>LEDGEr</strong> mobile application and web application created by BIGGUY_littleboat. LEDGEr is designed to function in remote river environments and dead zones where cellular networks are unavailable.
+      This Privacy Policy applies to the <strong>LEDGEr</strong> mobile application and web application (<a href="https://ledgerfishing.com">ledgerfishing.com</a>) created by BIGGUY_littleboat. LEDGEr is engineered with an offline-first architecture for remote river environments and dead zones where cellular networks are unavailable.
     </p>
 
     <h2>2. Data Collected & How It Is Used</h2>
@@ -184,23 +184,28 @@
       <tbody>
         <tr>
           <td><strong>Precise Location</strong><br><small>(ACCESS_FINE_LOCATION)</small></td>
-          <td>Stamps exact GPS coordinates (latitude, longitude, accuracy) onto your catch logs and bait waypoints. Calculates river distances and matches nearby USGS river gauges. Active ONLY when using the app on deck.</td>
-          <td><span class="tag-local">LOCAL STORAGE</span><br>Stored in device IndexedDB. Never tracked in background when app is closed. Never shared with brokers.</td>
+          <td>Stamps exact GPS coordinates (latitude, longitude, accuracy) onto your catch logs, verifies launch ramp movement for 50-mile offline map banking, and matches nearby USGS river gauges. Active ONLY while using the app on deck.</td>
+          <td><span class="tag-local">OFFLINE-FIRST</span><br>Stored locally in device IndexedDB. Optionally synced to your private Firebase account only if you sign in with Google. Never tracked in background when closed.</td>
         </tr>
         <tr>
-          <td><strong>Camera & Media</strong><br><small>(CAMERA, Media Library)</small></td>
-          <td>Allows the angler to take or select photos of catches for Trophy Baseball Cards and spot identification. Compressed to under 500KB locally.</td>
-          <td><span class="tag-local">LOCAL DEVICE</span><br>Stored in device storage. Processed locally via client-side canvas compressor.</td>
+          <td><strong>Camera, Media & Photo EXIF</strong><br><small>(CAMERA, Media Library)</small></td>
+          <td>Allows you to snap or attach catch photos for Trophy Baseball Cards. Reads embedded EXIF GPS &amp; timestamp locally before compressing photos under 500KB on-device.</td>
+          <td><span class="tag-local">LOCAL + OPTIONAL SYNC</span><br>Stored locally in IndexedDB; synced privately to your Firebase Cloud Storage folder only when signed into Google Cloud Sync.</td>
+        </tr>
+        <tr>
+          <td><strong>Optional Google Account</strong><br><small>(Google Sign-In / Firebase Auth)</small></td>
+          <td>Optional cross-device sync so catches, GPS waypoints, and trophy photos mirror automatically between your phone and desktop.</td>
+          <td><span class="tag-no-share">PRIVATE ACCOUNT ONLY</span><br>Uses your email and Firebase UID strictly to isolate your private Firestore &amp; Cloud Storage records. Never shared with third parties.</td>
         </tr>
         <tr>
           <td><strong>Angler Catch Records</strong><br><small>(Species, Bait, Weight, Notes)</small></td>
-          <td>Cataloging your personal fishing ledger, solunar activity, and river patterns.</td>
-          <td><span class="tag-local">LOCAL FIRST</span><br>Stored on your phone. Optional cloud backup sync only when initiated.</td>
+          <td>Cataloging your personal fishing ledger, Tactical Pattern Analytics, Today's Gameplan, and solunar activity.</td>
+          <td><span class="tag-local">LOCAL FIRST</span><br>Stored in device IndexedDB. Optional private cloud backup when signed in.</td>
         </tr>
         <tr>
           <td><strong>Offline Map Tiles</strong><br><small>(CacheStorage)</small></td>
           <td>Downloaded 50-mile satellite navigation tiles cached for offline river navigation.</td>
-          <td><span class="tag-local">LOCAL CACHE</span><br>Can be purged at any time from Settings.</td>
+          <td><span class="tag-local">LOCAL CACHE</span><br>Stored strictly on-device. Can be purged at any time from Settings.</td>
         </tr>
       </tbody>
     </table>
@@ -211,16 +216,18 @@
     </p>
     <ul>
       <li><strong>No Background Location:</strong> LEDGEr does not access, record, or transmit your device location while the application is backgrounded or terminated.</li>
-      <li><strong>Graceful Degradation:</strong> If you decline location permissions, the app will continue to work. You may manually place pins or input coordinates without granting device GPS permissions.</li>
+      <li><strong>Graceful Degradation:</strong> If you decline location permissions, the app will continue to work. You may use the interactive satellite Map Pin Picker, Photo EXIF GPS, or manual coordinate entry without granting device GPS permissions.</li>
     </ul>
 
     <h2>4. Third-Party Services & Telemetry</h2>
     <p>
-      To enrich catch records with scientific environmental data, LEDGEr queries the following open telemetry providers:
+      To enrich catch records with scientific environmental data and optional private sync, LEDGEr communicates with the following services:
     </p>
     <ul>
       <li><strong>USGS Water Services (United States Geological Survey):</strong> Fetches public river streamflow discharge (CFS) and river gauge height (ft) for the nearest monitoring station. No personal data is sent.</li>
       <li><strong>Open-Meteo:</strong> Fetches open meteorological barometric pressure (inHg), wind speed, and ambient temperature based on general river coordinates. No user identifiers or accounts are shared.</li>
+      <li><strong>Google Firebase (Authentication, Firestore &amp; Cloud Storage — Optional):</strong> Used strictly when you choose to sign in with Google for private cross-device sync. Security rules isolate every catch log and photo exclusively to your authenticated user ID.</li>
+      <li><strong>AI Scouting Quote Generation (Optional):</strong> Only when you explicitly tap <em>"AI Generate Quote"</em> inside Trophy Card Studio, non-identifying catch stats (species, bait, flow, moon phase) are sent to our server route to generate a short trophy card caption.</li>
     </ul>
 
     <h2>5. Data Retention, Portability & Deletion (Your Rights)</h2>
@@ -229,8 +236,8 @@
     </p>
     <ul>
       <li><strong>Export Catch Data:</strong> At any time, you can export your entire catch log history into standard <code>.csv</code> (spreadsheet) or <code>.json</code> backup files via the Settings view.</li>
-      <li><strong>Instant Data Deletion:</strong> You can completely wipe all catch logs, waypoints, photos, and cached offline map tiles by tapping <em>"Clear All Logs"</em> and <em>"Purge Banked Map Tiles"</em> in the Settings view. This immediately deletes the IndexedDB databases and local cache storage on your device.</li>
-      <li><strong>Assistance:</strong> For data inquiries or assistance, you can email <a href="mailto:DavidScottShetley@gmail.com">DavidScottShetley@gmail.com</a>.</li>
+      <li><strong>Instant Data Deletion:</strong> You can delete individual catches (removed both locally and from your private cloud sync), wipe all local records via <em>"Clear All Logs"</em>, purge offline maps via <em>"Purge Banked Map Tiles"</em>, or sign out from Google Cloud in Settings.</li>
+      <li><strong>Account &amp; Cloud Data Deletion Requests:</strong> For full cloud account data deletion or privacy inquiries, email <a href="mailto:DavidScottShetley@gmail.com">DavidScottShetley@gmail.com</a>.</li>
     </ul>
 
     <h2>6. Children's Privacy</h2>

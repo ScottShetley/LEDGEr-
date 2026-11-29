@@ -179,9 +179,9 @@ ${appUrl}
 
 2. Tap Share (or 3-dots Menu) -> "Add to Home Screen". This installs it as a full-screen app.
 
-3. Allow Location & Camera permissions (needed to stamp GPS coordinates & river flow telemetry).
+3. Allow Location & Camera permissions (needed to stamp GPS coordinates, read photo EXIF GPS, & stream USGS river flow).
 
-Try logging a catch in dead zones or banking a 50-mile offline map, and let me know how it works!`;
+Try banking a 50-mile offline map, toggling the Catch Heat Map, testing Photo EXIF GPS / Map Pin Picker, or signing in with Google to sync phone + desktop, and let me know how it works!`;
 
     navigator.clipboard.writeText(inviteText);
     setCopiedInvite(true);
@@ -193,7 +193,7 @@ Try logging a catch in dead zones or banking a 50-mile offline map, and let me k
     const isAndroid = /Android/.test(navigator.userAgent);
     const deviceType = isIos ? 'iPhone / iOS' : isAndroid ? 'Android Phone' : 'Desktop / Other';
 
-    const subject = encodeURIComponent('LEDGEr Beta Feedback (v2.6.0)');
+    const subject = encodeURIComponent('LEDGEr Beta Feedback (v2.7.0)');
     const body = encodeURIComponent(
 `Hi David,
 
@@ -203,28 +203,28 @@ Here is my field test feedback on LEDGEr:
 [River / Body of Water]: 
 [Cell Service Quality]: (Strong LTE / Weak 1-Bar / 0 Bars / Airplane Mode)
 
-1. GPS & Location Locking:
-- Did coordinates lock quickly when on the water?
+1. Live GPS, Photo EXIF GPS & Map Pin Picker:
+- Did coordinates lock accurately, and did "Pick on Map" / "Move Pin on Map" / Photo GPS detection work smoothly?
 Answer: 
 
-2. Catch Logging Speed & Deck Usability:
-- Did the 10-second catch logger work smoothly with wet hands and glare?
+2. Catch Logging Speed & Inline Editing:
+- Did the 10-second catch logger and full catch editing (identity, setup, notes, photo replace/rotate) work smoothly on deck?
 Answer: 
 
-3. Tactical Pattern Analytics & Gameplan Matcher:
-- Did the "What Should I Run Today?" recommendations match what produced bites?
+3. Catch GPS Heat Map & 50-Mile Offline Satellite Maps:
+- Did the thermal heat map overlay and pre-banked 50-mile tiles display clearly in dead zones?
 Answer: 
 
-4. USGS River Hydrology Telemetry:
-- Did the live streamflow (CFS) and river stage match your river conditions?
+4. Tactical Pattern Analytics & Today's Gameplan:
+- Did the USGS streamflow (CFS), barometric/lunar guides, and "What Should I Run Today?" setups match your river conditions?
 Answer: 
 
-5. Offline Satellite Maps:
-- Did pre-banked satellite tiles display clearly when away from cell service?
+5. Google Cloud Cross-Device Sync & Offline Storage:
+- Did catches and photos save cleanly offline in IndexedDB and sync across devices when back online?
 Answer: 
 
-6. Trophy Card Studio & Photo Cropping:
-- How did the photo framing, zoom/pan, and card export work for you?
+6. Trophy Baseball Card Studio & Showcase Theater:
+- How did the 100% uncropped photo fit, 90° rotate, deck swipe, AI scouting quote, and 2-card PNG export work for you?
 Answer: 
 
 7. Suggestions, Issues, or Bugs:
@@ -295,7 +295,7 @@ Answer:
             System Configuration & Info
           </h1>
           <p className="text-xs text-slate-400 font-mono mt-0.5">
-            100% Offline storage management, catch backups, and application guide.
+            Offline-first IndexedDB storage, Google Cloud multi-device sync, 50-mile map banking, backups &amp; guide.
           </p>
         </div>
 
@@ -399,7 +399,7 @@ Answer:
                   Beta Operations Center
                 </span>
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider bg-slate-800 text-slate-300 border border-slate-700 px-2 py-0.5 rounded-full">
-                  v2.6.0-PROD
+                  v2.7.0-PROD
                 </span>
               </div>
               <h2 className="text-base sm:text-lg font-bold text-white tracking-tight font-mono">
@@ -474,8 +474,8 @@ Answer:
           <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800/90 flex items-start gap-2">
             <span className="w-5 h-5 rounded-full bg-amber-500/20 flex items-center justify-center text-[10px] text-amber-400 border border-amber-500/30 shrink-0 mt-0.5">3</span>
             <div>
-              <span className="font-bold text-slate-200 block text-[11px]">Test Dead Zones</span>
-              <span className="text-slate-400 text-[10px]">Switch phone to Airplane Mode on the water to verify local offline logging.</span>
+              <span className="font-bold text-slate-200 block text-[11px]">Test Dead Zones &amp; Sync</span>
+              <span className="text-slate-400 text-[10px]">Log in Airplane Mode, then reconnect to verify local IndexedDB &amp; Google Cloud sync.</span>
             </div>
           </div>
         </div>
@@ -1097,7 +1097,7 @@ Answer:
                 Privacy Policy & Store Data Safety
               </h2>
               <p className="text-xs text-slate-300 font-sans leading-relaxed mt-0.5">
-                Full disclosures for Google Play Console submission: 100% on-device storage, zero background location tracking, and instant user data wipe.
+                Full disclosures for Google Play Console submission: offline-first on-device IndexedDB storage with optional private Google Cloud sync, zero background location tracking, and instant user data wipe.
               </p>
             </div>
           </div>

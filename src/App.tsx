@@ -856,7 +856,7 @@ export default function App() {
           <div className="flex items-center space-x-2">
             <span className="w-2 h-2 rounded-full bg-[#84CC16] animate-pulse"></span>
             <span className="text-[10px] font-mono font-bold tracking-wider text-slate-300">
-              STORAGE: OFFLINE PERSISTENCE (100% LOCAL)
+              STORAGE: OFFLINE-FIRST INDEXEDDB
             </span>
           </div>
 
@@ -890,7 +890,7 @@ export default function App() {
 
           {/* Tactical Version Tag */}
           <div className="font-mono text-[10px] text-slate-500 hidden md:block">
-            v2.5.0-PROD // LEDGEr by BIGGUY_littleboat
+            v2.7.0-PROD // LEDGEr by BIGGUY_littleboat
           </div>
         </footer>
       )}

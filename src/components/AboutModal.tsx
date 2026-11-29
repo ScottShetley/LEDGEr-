@@ -42,6 +42,8 @@ import {
   TrendingDown,
   TrendingUp,
   Clock,
+  Cloud,
+  Crosshair,
 } from 'lucide-react';
 import { LogoGraphic } from './LogoGraphic';
 
@@ -98,9 +100,9 @@ ${appUrl}
 
 2. Tap Share (or 3-dots Menu) -> "Add to Home Screen". This installs it as a full-screen app.
 
-3. Allow Location & Camera permissions (needed to stamp GPS coordinates & river flow telemetry).
+3. Allow Location & Camera permissions (needed to stamp GPS coordinates, read photo EXIF GPS, & stream USGS river flow).
 
-Try logging a catch in dead zones or checking Today's Tactical Gameplan, and let me know how it works!`;
+Try banking a 50-mile offline map, toggling the Catch Heat Map, testing Photo EXIF GPS / Map Pin Picker, or checking Today's Tactical Gameplan, and let me know how it works!`;
 
     navigator.clipboard.writeText(inviteText);
     setCopiedInvite(true);
@@ -112,7 +114,7 @@ Try logging a catch in dead zones or checking Today's Tactical Gameplan, and let
     const isAndroid = /Android/.test(navigator.userAgent);
     const deviceType = isIos ? 'iPhone / iOS' : isAndroid ? 'Android Phone' : 'Desktop / Other';
 
-    const subject = encodeURIComponent('LEDGEr Beta Feedback (v2.6.0)');
+    const subject = encodeURIComponent('LEDGEr Beta Feedback (v2.7.0)');
     const body = encodeURIComponent(
 `Hi David,
 
@@ -122,28 +124,28 @@ Here is my field test feedback on LEDGEr:
 [River / Body of Water]: 
 [Cell Service Quality]: (Strong LTE / Weak 1-Bar / 0 Bars / Airplane Mode)
 
-1. GPS & Location Locking:
-- Did coordinates lock quickly when on the water?
+1. Live GPS, Photo EXIF GPS & Map Pin Picker:
+- Did coordinates lock accurately, and did "Pick on Map" / "Move Pin on Map" / Photo GPS detection work smoothly?
 Answer: 
 
-2. Catch Logging Speed & Deck Usability:
-- Did the 10-second catch logger work smoothly with wet hands and glare?
+2. Catch Logging Speed & Inline Editing:
+- Did the 10-second catch logger and full catch editing (identity, setup, notes, photo replace/rotate) work smoothly on deck?
 Answer: 
 
-3. Tactical Pattern Analytics & Gameplan Matcher:
-- Did the "What Should I Run Today?" recommendations match what produced bites?
+3. Catch GPS Heat Map & 50-Mile Offline Satellite Maps:
+- Did the thermal heat map overlay and pre-banked 50-mile tiles display clearly in dead zones?
 Answer: 
 
-4. USGS River Hydrology Telemetry:
-- Did the live streamflow (CFS) and river stage match your river conditions?
+4. Tactical Pattern Analytics & Today's Gameplan:
+- Did the USGS streamflow (CFS), barometric/lunar guides, and "What Should I Run Today?" setups match your river conditions?
 Answer: 
 
-5. Offline Satellite Maps:
-- Did pre-banked satellite tiles display clearly when away from cell service?
+5. Google Cloud Cross-Device Sync & Offline Storage:
+- Did catches and photos save cleanly offline in IndexedDB and sync across devices when back online?
 Answer: 
 
-6. Trophy Card Studio & Photo Cropping:
-- How did the photo framing, zoom/pan, and card export work for you?
+6. Trophy Baseball Card Studio & Showcase Theater:
+- How did the 100% uncropped photo fit, 90° rotate, deck swipe, AI scouting quote, and 2-card PNG export work for you?
 Answer: 
 
 7. Suggestions, Issues, or Bugs:
@@ -245,7 +247,7 @@ Answer:
                 <span className="text-orange-500">r</span>
               </h1>
               <span className="text-[10px] font-mono font-bold bg-orange-500/20 text-orange-400 border border-orange-500/30 px-2 py-0.5 rounded-full">
-                v2.6.0
+                v2.7.0
               </span>
             </div>
 
@@ -270,7 +272,7 @@ Answer:
                   ANGLER'S DECK FIELD MANUAL
                 </h2>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Quick operational instructions for navigating rivers with zero cell service, rapid catch logging on deck, managing bait spots, and generating trophy records.
+                  Quick operational instructions for navigating rivers with zero cell service, rapid catch logging with Photo EXIF GPS &amp; Map Pin Picker, thermal heat maps, private cloud sync, tactical gameplans, and 3D trophy cards.
                 </p>
               </div>
             </div>
@@ -348,7 +350,7 @@ Answer:
               </div>
             </div>
 
-            {/* Guide Section 2: Deck Mode Catch Logging */}
+            {/* Guide Section 2: Deck Mode Catch Logging, Photo EXIF GPS & Inline Editing */}
             <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-4 shadow-lg">
               <div className="flex items-center gap-3">
                 <div className="p-2 bg-orange-500/20 text-orange-400 rounded-xl border border-orange-500/30">
@@ -359,7 +361,7 @@ Answer:
                     Step-by-Step 02
                   </span>
                   <h3 className="text-base font-bold text-white font-mono">
-                    Fast 10-Second Catch Logging (Deck Mode)
+                    10-Second Catch Logging, Photo EXIF GPS &amp; Full Editing
                   </h3>
                 </div>
               </div>
@@ -367,85 +369,83 @@ Answer:
               <div className="space-y-2.5 text-xs">
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
                   <div className="flex items-center gap-2 font-bold text-orange-300 font-mono">
-                    <span>1. Tap "+ LOG CATCH"</span>
+                    <span>1. Tap "+ LOG CATCH" or "Drop Pin &amp; Log Spot"</span>
                   </div>
                   <p className="text-slate-400 leading-relaxed">
-                    Large high-contrast touch buttons designed for quick entries with wet hands in direct glare.
+                    Large high-contrast buttons designed for wet hands in direct glare. Choose <strong className="text-slate-200">Boat</strong> or <strong className="text-slate-200">Bank</strong> mode, target species (Blue Catfish, Flathead, Channel Catfish, Bullhead, Freshwater Drum, Gar), bait used (with automatic State DNR advisory if selecting Bass), 8 standardized catfish presentations, strike depth, current, structure, clarity, and weight/length.
                   </p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
                   <div className="flex items-center gap-2 font-bold text-sky-300 font-mono">
-                    <span>2. Automatic GPS & Solunar Score Capture</span>
+                    <span>2. Live GPS Guard &amp; Interactive "Pick on Map" Crosshair</span>
                   </div>
                   <p className="text-slate-400 leading-relaxed">
-                    Instantly records your river coordinates, live accuracy, current moon phase, and astronomical Solunar feeding rating (Poor / Fair / Good / Epic) without requiring cellular service.
+                    LEDGEr automatically captures live GPS, barometric pressure, USGS river flow, moon phase, and Solunar rating. A source badge (<strong className="text-amber-300">CURRENT GPS</strong>, <strong className="text-emerald-400">MAP SPOT</strong>, <strong className="text-sky-300">PHOTO GPS</strong>, or <strong className="text-violet-300">CUSTOM SPOT</strong>) always confirms where the pin is placed. If live GPS hasn&apos;t locked yet, LEDGEr warns you instead of silently stamping stale coords—tap <strong className="text-orange-400">Pick on Map</strong> to aim the satellite crosshair without losing any form fields you already filled in.
                   </p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
                   <div className="flex items-center gap-2 font-bold text-lime-300 font-mono">
-                    <span>3. Log Species, Weight & Presentation</span>
+                    <span>3. Automatic Photo EXIF GPS &amp; Capture Time</span>
                   </div>
                   <p className="text-slate-400 leading-relaxed">
-                    Select target species (Bluecat, Channel Cat, Flathead, Striper, Crappie, etc.), enter weight/length, bait used (cut shad, live skipjack, worms), and strike depth.
-                  </p>
-                </div>
-
-                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
-                  <div className="flex items-center gap-2 font-bold text-emerald-300 font-mono">
-                    <span>4. Attach Photo for 3D Trophy Card</span>
-                  </div>
-                  <p className="text-slate-400 leading-relaxed">
-                    Snap or upload a photo directly from your phone camera. It automatically generates a collectible holographic 3D card saved in your private vault. Photos are compressed to &lt;500 KB and safely stored offline in IndexedDB.
+                    Logging a fish later at the ramp or home? Attach a phone photo and LEDGEr reads its embedded <strong className="text-sky-300">EXIF GPS coordinates and original capture time</strong> before compressing the image under 500 KB for fast offline IndexedDB storage.
                   </p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
                   <div className="flex items-center gap-2 font-bold text-cyan-300 font-mono">
-                    <span>5. Need to Correct a Waypoint? Use "Adjust Location"</span>
+                    <span>4. Full Inline Editing, "Move Pin on Map" &amp; "Log Another Here"</span>
                   </div>
                   <p className="text-slate-400 leading-relaxed">
-                    If initial GPS drifted while under tree cover or steep bluffs, open any catch in your logbook and expand <strong className="text-white">Adjust Location</strong>. Type exact coordinates or tap <strong className="text-cyan-400">Snap to Current GPS Fix</strong> to reposition your map pin instantly without deleting or re-logging the fish.
+                    Open any catch from the Map or <strong className="text-white">Master Logbook</strong> to edit Fish Identity (species, weight, length, boat/bank, date/time), Tactical Setup, Field Notes, or Photos (Add, Replace, Rotate 90°, Remove, or apply newly detected Photo EXIF GPS). Tap <strong className="text-orange-400">Move Pin on Map</strong> to relocate the marker directly on the satellite map, tap <strong className="text-cyan-400">Edit Coords</strong> to type coordinates or snap to live GPS, or tap <strong className="text-emerald-400">Log Another Fish Here</strong> to rapidly log repeat bites at the exact same honey hole.
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* Guide Section 3: Bait Spot Gathering & Quick Filter */}
+            {/* Guide Section 3: Catch GPS Thermal Heat Map & Map Layers */}
             <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-4 shadow-lg">
               <div className="flex items-center gap-3">
-                <div className="p-2 bg-lime-500/20 text-lime-400 rounded-xl border border-lime-500/30">
-                  <Fish className="w-5 h-5" />
+                <div className="p-2 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/30">
+                  <Flame className="w-5 h-5" />
                 </div>
                 <div>
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-lime-400 block">
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-400 block">
                     Step-by-Step 03
                   </span>
                   <h3 className="text-base font-bold text-white font-mono">
-                    Bait Spot Hub & Map Filtering
+                    Catch GPS Heat Map, Base Layers &amp; Filters
                   </h3>
                 </div>
               </div>
 
               <div className="space-y-2.5 text-xs">
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
-                  <div className="font-bold text-lime-300 font-mono">Pinning Bait Honey Holes</div>
+                  <div className="font-bold text-amber-300 font-mono">Thermal Catch Heat Map ("HEAT: ON")</div>
                   <p className="text-slate-400 leading-relaxed">
-                    Record vital bait gathering locations: cast net eddies, wing dams, sabiki skipjack spots, or shad schooling flats. Mark target bait species and water current notes.
+                    Tap the <strong className="text-amber-400">HEAT</strong> pill in the top-left of the Tactical Map to toggle the live thermal density overlay showing your hottest producing ledges and holes. Tap the sliders icon beside it to customize <strong className="text-white">Coverage</strong> (Norm / Wide / Ultra), <strong className="text-white">Connect Close Spots</strong> (interpolated river corridors), <strong className="text-white">Opacity</strong> (50% / 75% / 100%), <strong className="text-white">Show Waypoint Pins</strong>, and <strong className="text-white">Exclude Bait Logs</strong>.
                   </p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
-                  <div className="font-bold text-lime-300 font-mono">Instant Map Filter: "BAIT ONLY" vs "ALL"</div>
+                  <div className="font-bold text-sky-300 font-mono">5 Switchable Map Base Layers &amp; Filters</div>
                   <p className="text-slate-400 leading-relaxed">
-                    On the navigation map, tap the <strong className="text-lime-400">BAIT</strong> chip in the top-left to instantly filter out regular catches and only view your bait gathering waypoints when stocking the livewell.
+                    Tap the top-right <strong className="text-orange-400">Layers</strong> button to switch between <strong className="text-white">Hybrid Satellite</strong>, <strong className="text-white">Nautical / Street</strong>, <strong className="text-white">Tactical Dark</strong>, <strong className="text-white">Topo Contours</strong>, and <strong className="text-white">ESRI Aerial</strong>. Use the top-left <strong className="text-white">FILTERS</strong> drawer to slice map pins and heat density by species, mode, weight, or date range.
+                  </p>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
+                  <div className="font-bold text-emerald-300 font-mono">Clustered Waypoints &amp; Target Reticle Pinning</div>
+                  <p className="text-slate-400 leading-relaxed">
+                    Multiple fish caught on the same drop-off automatically group into a numbered cluster pin—tap it to open the <strong className="text-white">Clustered Waypoints</strong> sheet. Toggle the top-right <strong className="text-orange-400">Crosshair</strong> reticle anytime to aim at structure and tap <strong className="text-orange-400">Drop Pin At Reticle</strong>.
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* Guide Section 4: 3D Trophy Cards & Sharing */}
+            {/* Guide Section 4: 3D Flippable Trophy Baseball Card Studio & Showcase Theater */}
             <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-4 shadow-lg">
               <div className="flex items-center gap-3">
                 <div className="p-2 bg-purple-500/20 text-purple-400 rounded-xl border border-purple-500/30">
@@ -456,61 +456,77 @@ Answer:
                     Step-by-Step 04
                   </span>
                   <h3 className="text-base font-bold text-white font-mono">
-                    Interactive 3D Trophy Cards & Social Reports
+                    3D Trophy Baseball Card Studio &amp; Showcase Theater
                   </h3>
                 </div>
               </div>
 
               <div className="space-y-2.5 text-xs">
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
-                  <div className="font-bold text-purple-300 font-mono">Holographic 3D Tilt & Glare</div>
+                  <div className="font-bold text-purple-300 font-mono">3D Flippable Deck Carousel &amp; Theater Mode</div>
                   <p className="text-slate-400 leading-relaxed">
-                    Tap any catch in your logbook and open <strong className="text-purple-300">View 3D Trophy Card</strong>. Move your finger or cursor to tilt the collectible badge with dynamic holographic reflections and catch stats.
+                    Open <strong className="text-amber-400">Open Baseball Card Studio</strong> from any catch (or launch <strong className="text-white">Deck Showcase Theater</strong> from Master Logbook). Tap the card (or press Space) to flip between the Front Photo and Back Official Stats, swipe left/right or tap the <strong className="text-amber-300">Deck Filmstrip</strong> to browse your collection, and toggle <strong className="text-white">Theater Mode</strong> for edge-to-edge fullscreen display.
                   </p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
-                  <div className="font-bold text-purple-300 font-mono">1-Tap Social / Tournament Caption Copy</div>
+                  <div className="font-bold text-emerald-300 font-mono">100% Uncropped Photo Fit, 90° Rotate &amp; 3 Themes</div>
                   <p className="text-slate-400 leading-relaxed">
-                    Tap <strong className="text-slate-200">Copy Caption</strong> to generate a formatted text summary ready for Facebook, Instagram, or fishing forums (includes species, weight, bait, Solunar rating, and river specs).
+                    Photos automatically render in <strong className="text-emerald-400">Full Photo Fit (100% Uncropped &amp; Aspect-Ratio Locked)</strong> over an ambient blurred backdrop so your catch is never stretched or cut off. Tap <strong className="text-amber-300">Rotate 90°</strong> to lock orientation, and switch between <strong className="text-white">Vintage Gold</strong>, <strong className="text-white">River Blue</strong>, and <strong className="text-white">Stealth Ops</strong> themes.
+                  </p>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
+                  <div className="font-bold text-amber-300 font-mono">AI Scouting Quote, Honey-Hole Privacy Lock &amp; 2-Card PNG Export</div>
+                  <p className="text-slate-400 leading-relaxed">
+                    Tap <strong className="text-amber-400">AI Generate Quote</strong> to write a custom back-card scouting report from your real streamflow, moon phase, and bait data. Toggle <strong className="text-amber-300">Hide Honey-Hole GPS</strong> before sharing to mask exact coordinates, then export crisp <strong className="text-white">1080×1500 Front &amp; Back PNGs</strong> or tap <strong className="text-slate-200">Copy Caption</strong> for Instagram &amp; Facebook.
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* Guide Section 5: Offline Backups & Export */}
+            {/* Guide Section 5: Offline IndexedDB, Google Cloud Sync & Backups */}
             <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-4 shadow-lg">
               <div className="flex items-center gap-3">
                 <div className="p-2 bg-emerald-500/20 text-emerald-400 rounded-xl border border-emerald-500/30">
-                  <Database className="w-5 h-5" />
+                  <Cloud className="w-5 h-5" />
                 </div>
                 <div>
                   <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 block">
                     Step-by-Step 05
                   </span>
                   <h3 className="text-base font-bold text-white font-mono">
-                    Backups, CSV Exports & Switching Phones
+                    IndexedDB Storage, Google Cloud Sync &amp; Backups
                   </h3>
                 </div>
               </div>
 
               <p className="text-xs text-slate-300 leading-relaxed">
-                Your data is stored 100% locally on your device for total privacy. Never worry about losing catches when clearing browser history:
+                LEDGEr writes every catch and photo to high-capacity <strong className="text-white">IndexedDB</strong> first so it works reliably with 0 cell bars—with optional private cloud mirroring across your devices:
               </p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="space-y-2.5 text-xs">
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
-                  <div className="font-bold text-emerald-400 font-mono">Export JSON Backup</div>
+                  <div className="font-bold text-emerald-400 font-mono">Optional Google Account Cross-Device Sync</div>
                   <p className="text-slate-400 leading-relaxed">
-                    Creates an encrypted complete database backup including coordinates, photos, and bait notes. Transfer to a new phone and tap <strong className="text-slate-200">Import JSON Backup</strong> to restore everything.
+                    Tap <strong className="text-white">Sign In / Sync</strong> in the top header or visit <strong className="text-white">Settings → Google Account &amp; Multi-Device Sync</strong>. Sign in with the same Google account on your phone and desktop to automatically mirror catches, waypoints, and compressed photos via private Firebase Firestore &amp; Cloud Storage (strictly isolated to your account). Includes built-in daily quota protection so offline saves never fail.
                   </p>
                 </div>
 
-                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
-                  <div className="font-bold text-sky-400 font-mono">Export CSV Spreadsheet</div>
-                  <p className="text-slate-400 leading-relaxed">
-                    Downloads an Excel/Sheets compatible spreadsheet with columns for date, time, species, length, weight, bait, GPS, and moon phase.
-                  </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
+                    <div className="font-bold text-amber-400 font-mono">Export / Restore JSON Backup</div>
+                    <p className="text-slate-400 leading-relaxed">
+                      Downloads a portable JSON archive of your entire catch ledger (coordinates, telemetry, and notes). Use <strong className="text-slate-200">Restore JSON Backup</strong> in Settings to load it onto any device.
+                    </p>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
+                    <div className="font-bold text-sky-400 font-mono">Export CSV Spreadsheet</div>
+                    <p className="text-slate-400 leading-relaxed">
+                      Downloads an Excel/Sheets compatible spreadsheet with columns for date, time, species, length, weight, bait, GPS, and environmental telemetry.
+                    </p>
+                  </div>
                 </div>
               </div>
 
@@ -518,10 +534,10 @@ Answer:
               <div className="p-3.5 rounded-xl bg-cyan-950/40 border border-cyan-500/40 space-y-1.5 text-xs">
                 <div className="flex items-center gap-2 font-bold text-cyan-300 font-mono">
                   <Sparkles className="w-4 h-4 text-cyan-400" />
-                  <span>Offline Photo Recovery & Storage Repair</span>
+                  <span>Persistent Storage Protection &amp; Photo Auto-Repair</span>
                 </div>
                 <p className="text-slate-300 leading-relaxed">
-                  If photos ever appear as broken image icons after an offline weekend trip or device restart, tap the sync cloud icon in the top header or visit <strong className="text-white">Settings → Offline Database & Backups</strong> and tap <strong className="text-cyan-300">Scan & Repair Photos</strong>. LEDGEr will scan local IndexedDB binary storage, re-hydrate image links, and verify trophy card rendering.
+                  Check <strong className="text-white">Settings → Offline Database &amp; Backups</strong> to monitor your device storage cap and confirm <strong className="text-emerald-400">Protected</strong> persistent storage status. If a photo ever fails to display after an offline trip, tap <strong className="text-cyan-300">Scan &amp; Repair Photos</strong> to re-hydrate local IndexedDB photo links and verify trophy cards.
                 </p>
               </div>
             </div>
@@ -554,7 +570,7 @@ Answer:
                     <span>Species-Specific Behavioral Slicing</span>
                   </div>
                   <p className="text-slate-400 pl-7 leading-relaxed">
-                    Tap any species pill (<strong className="text-sky-400">Blue Catfish</strong>, <strong className="text-amber-400">Flathead</strong>, <strong className="text-emerald-400">Channel Cat</strong>, or <strong className="text-purple-400">Striped Bass</strong>) in the Pattern Engine. Every graph and ranking recalculates exclusively for that fish:
+                    Tap any species tab (<strong className="text-sky-400">Blue Catfish</strong>, <strong className="text-amber-400">Flathead Catfish</strong>, <strong className="text-emerald-400">Channel Catfish</strong>, or any other logged species) in the Historical Pattern Suite. Every graph and ranking recalculates exclusively for that fish:
                   </p>
                   <ul className="list-disc pl-11 space-y-1 text-slate-400 leading-relaxed">
                     <li><strong className="text-sky-300">Blue Catfish:</strong> Reveals current seam speeds, ledge drop-offs, and deep winter basin migrations.</li>
@@ -567,10 +583,10 @@ Answer:
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1.5">
                   <div className="flex items-center gap-2 font-bold text-orange-300 font-mono">
                     <span className="w-5 h-5 rounded-full bg-orange-500/20 flex items-center justify-center text-[10px] text-orange-400 border border-orange-500/30">2</span>
-                    <span>Deadly Presentation & Rig Rankings</span>
+                    <span>Deadly Presentation &amp; Rig Rankings</span>
                   </div>
                   <p className="text-slate-400 pl-7 leading-relaxed">
-                    Compares Santee Cooper Rigs (pegging bait above bottom silt), Carolina Rigs, Slip Sinkers, and Suspended Down-Rods. Shows both total strike volume and <strong className="text-white">average weight per rig</strong> so you can distinguish "dink catchers" from trophy setups.
+                    Compares Santee Cooper Rigs (pegging bait above bottom silt), Carolina Slip-Sinkers, Bumping Bottom, Drifting/Dragging Boards, and Suspended Down-Rods. Shows both total strike volume and <strong className="text-white">average weight per rig</strong> so you can distinguish &quot;dink catchers&quot; from trophy setups.
                   </p>
                 </div>
 
@@ -581,7 +597,7 @@ Answer:
                     <span>Bait Normalization Engine</span>
                   </div>
                   <p className="text-slate-400 pl-7 leading-relaxed">
-                    Never worry about typing inconsistencies on deck. Whether you typed "cut skip", "skipjack chunk", "fresh skipjack", or "skip head", LEDGEr automatically cleans and consolidates them into <strong className="text-lime-300">"Cut Skipjack"</strong> for unified historical analytics.
+                    Never worry about typing inconsistencies on deck. Whether you typed &quot;cut skip&quot;, &quot;skipjack chunk&quot;, &quot;fresh skipjack&quot;, or &quot;skip head&quot;, LEDGEr automatically cleans and consolidates them into unified categories for accurate historical analytics.
                   </p>
                 </div>
 
@@ -589,7 +605,7 @@ Answer:
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1.5">
                   <div className="flex items-center gap-2 font-bold text-cyan-300 font-mono">
                     <span className="w-5 h-5 rounded-full bg-cyan-500/20 flex items-center justify-center text-[10px] text-cyan-400 border border-cyan-500/30">4</span>
-                    <span>River Flow Bands & Pressure Front Trends</span>
+                    <span>River Flow Bands &amp; Pressure Front Trends</span>
                   </div>
                   <p className="text-slate-400 pl-7 leading-relaxed">
                     Tracks fish activity across river discharge velocity bands and barometric front movements: <strong className="text-emerald-400">Falling Pressure (&lt; 29.85 inHg)</strong> triggers aggressive pre-frontal feeding, while <strong className="text-slate-300">Post-Front High Pressure (&gt; 30.15 inHg)</strong> tightens fish deep into heavy structure.
@@ -600,10 +616,10 @@ Answer:
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1.5">
                   <div className="flex items-center gap-2 font-bold text-purple-300 font-mono">
                     <span className="w-5 h-5 rounded-full bg-purple-500/20 flex items-center justify-center text-[10px] text-purple-400 border border-purple-500/30">5</span>
-                    <span>Trophy Mode Filter (10+ & 20+ Lbs)</span>
+                    <span>Trophy Mode Filter (Adjustable 10+ / 20+ Lbs)</span>
                   </div>
                   <p className="text-slate-400 pl-7 leading-relaxed">
-                    Flip the <strong className="text-purple-400">"Trophy Only (10+ lbs)"</strong> switch to strip out smaller numbers. Discover the exact baits, current seams, and depths that produce giant river catfish versus average schoolies.
+                    Flip the <strong className="text-purple-400">Trophy Only</strong> switch (defaults to 20+ lbs, adjustable threshold) to strip out smaller numbers. Discover the exact baits, current seams, and depths that produce giant river catfish versus average schoolies.
                   </p>
                 </div>
               </div>
@@ -658,16 +674,26 @@ Answer:
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1.5">
                   <div className="flex items-center gap-2 font-bold text-orange-300 font-mono">
                     <span className="w-5 h-5 rounded-full bg-orange-500/20 flex items-center justify-center text-[10px] text-orange-400 border border-orange-500/30">3</span>
-                    <span>1-Tap "Deploy Setup to Log Catch"</span>
+                    <span>1-Tap &quot;Deploy Setup to Log Catch&quot;</span>
                   </div>
                   <p className="text-slate-400 pl-7 leading-relaxed">
-                    Tap the glowing amber <strong className="text-orange-400">"Deploy Setup to Log Catch"</strong> button. LEDGEr instantly opens the catch modal prefilled with the recommended species, presentation rig, bait, target depth, and structure—allowing you to log a strike in seconds with minimal tapping.
+                    Tap the glowing amber <strong className="text-orange-400">&quot;Deploy Setup to Log Catch&quot;</strong> button. LEDGEr instantly opens the catch modal prefilled with the recommended species, presentation rig, bait, target depth, and structure—allowing you to log a strike in seconds with minimal tapping.
+                  </p>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1.5">
+                  <div className="flex items-center gap-2 font-bold text-cyan-300 font-mono">
+                    <span className="w-5 h-5 rounded-full bg-cyan-500/20 flex items-center justify-center text-[10px] text-cyan-400 border border-cyan-500/30">4</span>
+                    <span>Interactive Top Ticker Guides (Barometer &amp; Moon Phase)</span>
+                  </div>
+                  <p className="text-slate-400 pl-7 leading-relaxed">
+                    Tap <strong className="text-cyan-300">PRESSURE</strong> in the live top ticker to open the <strong className="text-white">Barometric Pressure Guide &amp; Interactive Barometer Dial</strong>, or tap the <strong className="text-indigo-300">Moon &amp; Bite</strong> indicator to open the <strong className="text-white">Lunar Fishing Master Guide</strong> auto-focused on today&apos;s moon phase.
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* Guide Section 8: River Navigation & Decoupled Boat GPS */}
+            {/* Guide Section 8: River Navigation, Decoupled Boat GPS & Pin Relocation */}
             <div id="step-08-navigation" className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-4 shadow-lg">
               <div className="flex items-center gap-3">
                 <div className="p-2 bg-emerald-500/20 text-emerald-400 rounded-xl border border-emerald-500/30">
@@ -678,7 +704,7 @@ Answer:
                     Step-by-Step 08
                   </span>
                   <h3 className="text-base font-bold text-white font-mono">
-                    River Navigation & Decoupled Boat GPS
+                    River Navigation, Decoupled Boat GPS &amp; Pin Relocation
                   </h3>
                 </div>
               </div>
@@ -687,21 +713,21 @@ Answer:
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1.5">
                   <div className="font-bold text-emerald-300 font-mono">Decoupled Map Exploration (Never Loses Your Boat)</div>
                   <p className="text-slate-400 leading-relaxed">
-                    Freely drag and zoom the satellite map to scout river bends, tailwaters, or locks 10 miles downstream. Panning the camera will <strong className="text-white">never override or drift your vessel's actual locked GPS fix</strong>. Whenever you log a catch or drop a pin, it always stamps your boat's physical position.
+                    Freely drag and zoom the satellite map to scout river bends, tailwaters, or locks 10 miles downstream. Panning the camera will <strong className="text-white">never override or drift your vessel&apos;s actual locked GPS fix</strong>. Whenever you tap Log Catch, it stamps your boat&apos;s real live GPS unless you explicitly pick a spot on the map or use Photo EXIF GPS.
                   </p>
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1.5">
-                  <div className="font-bold text-cyan-300 font-mono">1-Tap "Snap Camera to Boat"</div>
+                  <div className="font-bold text-cyan-300 font-mono">Top-Right Navigation Bar (GPS Snap, Fit All &amp; Target Reticle)</div>
                   <p className="text-slate-400 leading-relaxed">
-                    If you panned away, tap the crosshair target button in the bottom-right of the map to smoothly fly the camera straight back to your vessel's live coordinates with one touch.
+                    Use the top-right map toolbar to zoom (+/-), switch map base layers, tap the <strong className="text-sky-400">Navigation Arrow</strong> to fly smoothly back to your live vessel GPS, tap <strong className="text-white">Fit All Catches</strong> to frame every logged waypoint, or toggle the <strong className="text-orange-400">Crosshair Reticle</strong> to drop a pin at any structure on screen.
                   </p>
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1.5">
-                  <div className="font-bold text-amber-300 font-mono">In-Place Waypoint Pin Repositioning</div>
+                  <div className="font-bold text-amber-300 font-mono">Interactive &quot;Move Pin on Map&quot; &amp; Hardware Back Navigation</div>
                   <p className="text-slate-400 leading-relaxed">
-                    If steep river gorge bluffs caused initial GPS drift, open the catch in Master Logbook and tap <strong className="text-white">Adjust Location</strong>. Tap <strong className="text-cyan-400">Snap to Current GPS Fix</strong> or type coordinates to reposition your catch marker on the water without deleting or re-entering data.
+                    Need to fine-tune a waypoint after steep bluffs or tree cover drifted your fix? Open the catch and tap <strong className="text-orange-400">Move Pin on Map</strong> to drag the satellite map under the crosshair and save, or tap <strong className="text-cyan-400">Edit Coords</strong> to type lat/lon or snap to your current GPS. On Android phones, the system back button / edge swipe cleanly closes pickers, modals, and returns to the Tactical Map.
                   </p>
                 </div>
               </div>
@@ -867,17 +893,17 @@ Answer:
                     While connected to LTE at the ramp, tap <strong className="text-slate-200">BANK 50-MI MAP</strong> (top-left of map or in Settings). Watch the progress bar download satellite and terrain tiles.
                   </p>
                   <p className="text-slate-400 pl-7 leading-relaxed">
-                    Notice the <strong className="text-cyan-400">green 50-mile safety ring</strong> drawn on the map: inside this circle, high-detail satellite imagery will continue to pan and zoom smoothly with <strong>zero cell signal</strong>.
+                    Toggle <strong className="text-slate-200">Show 50-Mi Ring on Map</strong> to see the <strong className="text-cyan-400">cyan dashed 50-mile safety ring</strong>: inside this circle, satellite imagery continues panning and zooming smoothly with <strong>zero cell signal</strong>.
                   </p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
                   <div className="flex items-center gap-2 font-bold text-cyan-300 font-mono">
                     <span className="w-5 h-5 rounded-full bg-cyan-500/20 flex items-center justify-center text-[10px] text-cyan-400 border border-cyan-500/30">2</span>
-                    <span>Check River Telemetry & Solunar Rating</span>
+                    <span>Check Live Ticker Telemetry, Barometer &amp; Moon Guides</span>
                   </div>
                   <p className="text-slate-400 pl-7 leading-relaxed">
-                    Open the top ticker to verify real-time USGS river flow (CFS), gage height, barometric pressure trend, and celestial Solunar feed rating (Major / Minor feed hours).
+                    Check the top ticker for real-time USGS river flow (CFS), gage height, wind, air temp, barometric pressure trend, and Solunar status. Tap <strong className="text-cyan-300">PRESSURE</strong> or <strong className="text-indigo-300">MOON</strong> directly in the ticker to test the interactive Barometer Dial and Lunar Fishing Master Guide.
                   </p>
                 </div>
               </div>
@@ -894,7 +920,7 @@ Answer:
                     Phase 03 • On the Deck (The Angler Workflow)
                   </span>
                   <h3 className="text-base font-bold text-white font-mono">
-                    10-Second Catch Logging & Dead Zone Testing
+                    10-Second Catch Logging, Heat Map &amp; Dead Zone Testing
                   </h3>
                 </div>
               </div>
@@ -904,29 +930,29 @@ Answer:
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
                   <div className="flex items-center gap-2 font-bold text-orange-300 font-mono">
                     <Zap className="w-4 h-4 text-orange-400" />
-                    <span>The 10-Second Wet-Hand Catch Test</span>
+                    <span>The 10-Second Wet-Hand Catch &amp; EXIF GPS Test</span>
                   </div>
                   <p className="text-slate-300 leading-relaxed">
-                    When a fish is in the net, tap the big amber <strong className="text-orange-400">+ Log Catch</strong> button. Testers should notice:
+                    When a fish is in the net, tap the orange <strong className="text-orange-400">+ LOG CATCH</strong> button. Testers should verify:
                   </p>
                   <ul className="list-disc pl-5 space-y-1 text-slate-400 leading-relaxed">
-                    <li><strong className="text-slate-200">Zero Typing Required:</strong> Exact GPS coordinates, air temperature, barometric pressure trend, moon phase, and Solunar score are captured automatically.</li>
-                    <li><strong className="text-slate-200">Single-Thumb Taps:</strong> Quick-select species (Blue Catfish, Flathead, Striper, Bass), depth, weight, and bait rig.</li>
-                    <li><strong className="text-slate-200">Live Camera Snapshot:</strong> Snap a quick photo right on the deck or attach from camera roll.</li>
+                    <li><strong className="text-slate-200">Zero Typing Required:</strong> Live GPS coordinates, air temperature, barometric pressure trend, USGS flow, moon phase, and Solunar score are captured automatically.</li>
+                    <li><strong className="text-slate-200">Single-Thumb Taps:</strong> Quick-select catfish species (Blue, Flathead, Channel, Bullhead), bait, presentation, depth, and weight/length.</li>
+                    <li><strong className="text-slate-200">Photo EXIF GPS &amp; Map Pin Picker:</strong> Test uploading an existing river photo to verify automatic <strong className="text-sky-300">PHOTO GPS</strong> extraction, and test tapping <strong className="text-orange-400">Pick on Map</strong> to aim a pin on satellite imagery without losing form data.</li>
                   </ul>
                 </div>
 
-                {/* Bait Hub */}
+                {/* Heat Map & Pin Relocation */}
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
                   <div className="flex items-center gap-2 font-bold text-amber-300 font-mono">
-                    <Fish className="w-4 h-4 text-amber-400" />
-                    <span>Bait Spot Pinning (Skipjack, Shad, Bluegill)</span>
+                    <Flame className="w-4 h-4 text-amber-400" />
+                    <span>Catch GPS Heat Map &amp; Pin Relocation Test</span>
                   </div>
                   <p className="text-slate-300 leading-relaxed">
-                    When cast-netting or sabiki-rigging bait along eddies or creek mouths, flip the <strong className="text-amber-400">"Mark as Bait Spot"</strong> toggle.
+                    Toggle <strong className="text-amber-400">HEAT: ON</strong> in the top-left of the map and adjust Coverage, Corridor Connections, and Opacity via the sliders icon.
                   </p>
                   <p className="text-slate-400 leading-relaxed">
-                    On the satellite map, tap the <strong className="text-amber-400">"BAIT"</strong> filter chip. Notice how it instantly hides regular gamefish catches and highlights only your bait honey holes so you can stock the livewell quickly.
+                    Open a logged catch and test <strong className="text-orange-400">Move Pin on Map</strong> as well as inline editing for fish identity, tactical setup, field notes, and <strong className="text-emerald-400">Log Another Fish Here</strong>.
                   </p>
                 </div>
 
@@ -934,21 +960,21 @@ Answer:
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-orange-500/40 space-y-1.5">
                   <div className="flex items-center gap-2 font-bold text-amber-400 font-mono">
                     <WifiOff className="w-4 h-4 text-orange-400" />
-                    <span>The "Dead Zone" Airplane Mode Stress Test</span>
+                    <span>The &quot;Dead Zone&quot; Airplane Mode &amp; Cloud Sync Stress Test</span>
                   </div>
                   <p className="text-slate-300 leading-relaxed">
-                    Instruct testers to turn on their phone's <strong className="text-white">Airplane Mode</strong> on the water to simulate zero cellular coverage.
+                    Have testers turn on <strong className="text-white">Airplane Mode</strong> on the water to simulate zero cellular coverage:
                   </p>
                   <ul className="list-disc pl-5 space-y-1 text-slate-400 leading-relaxed">
                     <li>Log a catch in Airplane Mode with a photo. Confirm it saves immediately to local IndexedDB storage with <strong>zero error screens or loading freezes</strong>.</li>
-                    <li>Check the sync badge: It displays <strong className="text-amber-400">⚡ Offline - Saved Locally</strong> and queues data safely.</li>
-                    <li>Turn Airplane Mode OFF: Watch the cloud sync indicator update. LEDGEr validates that both the catch data and binary photo uploads succeed before flagging records as <strong className="text-emerald-400">✓ Synced</strong>, preventing false "synced" status if cell signal drops out.</li>
+                    <li>Check the top header sync badge: It displays <strong className="text-amber-400">Offline</strong> with the queued pending catch count.</li>
+                    <li>Turn Airplane Mode OFF (while signed into Google Cloud Sync): Watch LEDGEr verify that both the catch record and binary photo upload to Firebase Cloud Storage succeed before flagging <strong className="text-emerald-400">☁️ Synced</strong>.</li>
                   </ul>
                 </div>
               </div>
             </div>
 
-            {/* Phase 4: Trophy Card Studio & Photo Cropping */}
+            {/* Phase 4: Trophy Card Studio & Showcase Theater */}
             <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-4 shadow-lg">
               <div className="flex items-center gap-3">
                 <div className="p-2 bg-purple-500/20 text-purple-400 rounded-xl border border-purple-500/30">
@@ -959,37 +985,37 @@ Answer:
                     Phase 04 • Post-Trip Studio
                   </span>
                   <h3 className="text-base font-bold text-white font-mono">
-                    Trophy Baseball Card Studio & Framing
+                    Trophy Baseball Card Studio &amp; Showcase Theater
                   </h3>
                 </div>
               </div>
 
               <div className="space-y-2.5 text-xs">
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
-                  <div className="font-bold text-purple-300 font-mono">Photo Framing & Crop Persistence Test</div>
+                  <div className="font-bold text-purple-300 font-mono">Uncropped Photo Fit, Rotation, Deck Swipe &amp; AI Quote Test</div>
                   <p className="text-slate-300 leading-relaxed">
-                    Open any catch and tap <strong className="text-purple-400">"Open Baseball Card Studio"</strong>.
+                    Open any catch and tap <strong className="text-purple-400">&quot;Open Baseball Card Studio&quot;</strong>.
                   </p>
                   <ul className="list-disc pl-5 space-y-1 text-slate-400 leading-relaxed">
-                    <li>Test <strong className="text-slate-200">Fill Frame</strong> vs. <strong className="text-slate-200">Letterbox</strong>, tap <strong className="text-slate-200">Rotate 90°</strong>, or tap <strong className="text-slate-200">Crop & Move</strong> to pan and zoom the catch photo.</li>
-                    <li><strong className="text-emerald-400">Persistence Test:</strong> Close the studio modal and reopen it. Confirm your zoom, crop, and rotation settings stayed permanently saved.</li>
+                    <li>Verify your full fish photo displays <strong className="text-emerald-400">100% uncropped &amp; aspect-ratio locked</strong> over the ambient blurred backdrop, and tap <strong className="text-slate-200">Rotate 90°</strong> to confirm orientation saves cleanly.</li>
+                    <li>Swipe left/right or tap the <strong className="text-amber-300">Deck Filmstrip</strong> to flip through catches, try <strong className="text-slate-200">Theater Mode</strong>, switch all 3 card themes, and tap <strong className="text-amber-400">AI Generate Quote</strong>.</li>
                   </ul>
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
                   <div className="font-bold text-amber-300 font-mono">Honey-Hole GPS Privacy Toggle Test</div>
                   <p className="text-slate-300 leading-relaxed">
-                    Check the back of the card: By default, exact coordinates are printed (<strong className="text-white">📍 HONEY-HOLE GPS: lat°, lon°</strong>).
+                    Flip to the back of the card: By default, exact coordinates are printed (<strong className="text-white">📍 HONEY-HOLE GPS: lat°, lon°</strong>).
                   </p>
                   <p className="text-slate-400 leading-relaxed">
-                    Test tapping the <strong className="text-amber-400">"Hide"</strong> button before sharing to social media. Notice how exact coordinates are instantly masked with <strong className="text-slate-200">"CHATTAHOOCHEE RIVER BASIN (HONEY-HOLE HIDDEN)"</strong> to protect your secret structure.
+                    Test toggling <strong className="text-amber-400">&quot;Hide&quot;</strong> before sharing to social media. Notice how exact coordinates are instantly masked with <strong className="text-slate-200">&quot;CHATTAHOOCHEE RIVER BASIN (HONEY-HOLE HIDDEN)&quot;</strong> to protect your secret structure.
                   </p>
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
-                  <div className="font-bold text-cyan-300 font-mono">2-Image Social Carousel Export</div>
+                  <div className="font-bold text-cyan-300 font-mono">1080×1500 2-Image Social Carousel Export</div>
                   <p className="text-slate-300 leading-relaxed">
-                    Tap <strong className="text-cyan-400">Share Card to Social Apps</strong> to generate high-resolution Front & Back images formatted perfectly for Instagram and Facebook 2-image carousel posts.
+                    Tap <strong className="text-cyan-400">Share Card to Social Apps</strong> or download the <strong className="text-white">2-Card Pack PNG</strong> to generate crisp 1080×1500 Front &amp; Back images (works seamlessly with both local IndexedDB and cloud-synced Firebase Storage photos).
                   </p>
                 </div>
               </div>
@@ -1003,10 +1029,10 @@ Answer:
                 </div>
                 <div>
                   <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-400 block">
-                    Phase 05 • Feedback & Bugs
+                    Phase 05 • Feedback &amp; Bugs
                   </span>
                   <h3 className="text-base font-bold text-white font-mono">
-                    Evaluation Criteria & Direct Reporting
+                    Evaluation Criteria &amp; Direct Reporting
                   </h3>
                 </div>
               </div>
@@ -1017,30 +1043,30 @@ Answer:
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs font-mono">
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
-                  <span className="text-amber-400 font-bold block">1. GPS Lock Speed</span>
+                  <span className="text-amber-400 font-bold block">1. GPS Accuracy, EXIF &amp; Pin Picker</span>
                   <p className="text-slate-400 font-sans leading-relaxed text-[11px]">
-                    Did coordinates stamp quickly when you pressed "+ Log Catch" out on open water?
+                    Did live GPS lock reliably, and did Photo EXIF GPS and &quot;Pick / Move Pin on Map&quot; put marks in the exact river spot?
                   </p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
-                  <span className="text-amber-400 font-bold block">2. Sunlight Readability</span>
+                  <span className="text-amber-400 font-bold block">2. Deck Readability &amp; Heat Map</span>
                   <p className="text-slate-400 font-sans leading-relaxed text-[11px]">
-                    Was the high-contrast interface and map readable in harsh, direct deck glare?
+                    Were the high-contrast buttons, Catch GPS Heat Map, and top telemetry ticker easy to read in direct glare?
                   </p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
-                  <span className="text-amber-400 font-bold block">3. Offline Satellite Rendering</span>
+                  <span className="text-amber-400 font-bold block">3. Offline Maps &amp; Cloud Sync</span>
                   <p className="text-slate-400 font-sans leading-relaxed text-[11px]">
-                    Did banked satellite tiles stay clear and sharp when cell signal dropped to zero?
+                    Did banked 50-mile tiles stay sharp with 0 cell bars, and did catches + photos sync cleanly back to Google Cloud?
                   </p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
-                  <span className="text-amber-400 font-bold block">4. Camera & Card Studio</span>
+                  <span className="text-amber-400 font-bold block">4. Card Studio &amp; PNG Export</span>
                   <p className="text-slate-400 font-sans leading-relaxed text-[11px]">
-                    Did photo uploads feel snappy, and was photo framing/cropping easy to adjust?
+                    Did uncropped photo fit, 90° rotation, AI scouting quotes, and 2-card PNG exports work cleanly on your phone?
                   </p>
                 </div>
               </div>
@@ -1095,7 +1121,7 @@ Answer:
                   Public Privacy Policy URL (for Google Play Console)
                 </span>
                 <span className="text-xs font-mono font-bold text-emerald-400 break-all">
-                  {typeof window !== 'undefined' ? `${window.location.origin}/privacy` : 'https://your-domain.com/privacy'}
+                  {typeof window !== 'undefined' ? `${window.location.origin}/privacy` : 'https://ledgerfishing.com/privacy'}
                 </span>
               </div>
 
@@ -1123,33 +1149,46 @@ Answer:
             {/* Core Privacy Declarations */}
             <div className="space-y-3">
               <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-400 px-1">
-                Permission Disclosures & Scope
+                Permission Disclosures &amp; Scope
               </h3>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs font-mono">
                 <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
                   <div className="flex items-center gap-2 text-cyan-400 font-bold">
                     <MapPin className="w-4 h-4" />
                     <span>Precise Location (GPS)</span>
                   </div>
                   <p className="text-slate-300 font-sans leading-relaxed text-[11px]">
-                    Stamps latitude and longitude on your personal catch logs and bait spots. Active strictly while using the console on deck. <strong>Never tracked in background when app is closed.</strong>
+                    Stamps latitude and longitude on your personal catch logs, matches nearby USGS river gauges, and verifies 50-mile map banking. Active strictly while using the app. <strong>Never tracked in background when closed.</strong>
                   </p>
                   <span className="inline-block text-[10px] bg-slate-950 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/20 font-bold">
-                    ✓ 100% On-Device IndexedDB
+                    ✓ Offline-First IndexedDB
                   </span>
                 </div>
 
                 <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
                   <div className="flex items-center gap-2 text-orange-400 font-bold">
                     <Camera className="w-4 h-4" />
-                    <span>Camera & Photo Library</span>
+                    <span>Camera, Photos &amp; EXIF</span>
                   </div>
                   <p className="text-slate-300 font-sans leading-relaxed text-[11px]">
-                    Used solely when you choose to take or attach a catch photo for Trophy Cards. Photos are resized and compressed locally on your device to under 500KB.
+                    Used solely when you take or attach a catch photo. Reads embedded EXIF GPS &amp; time locally before compressing under 500 KB on-device.
                   </p>
                   <span className="inline-block text-[10px] bg-slate-950 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/20 font-bold">
-                    ✓ Zero Cloud Scraping
+                    ✓ Zero Public Sharing
+                  </span>
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
+                  <div className="flex items-center gap-2 text-emerald-400 font-bold">
+                    <Cloud className="w-4 h-4" />
+                    <span>Optional Google Sync</span>
+                  </div>
+                  <p className="text-slate-300 font-sans leading-relaxed text-[11px]">
+                    Completely optional. When signed in with Google, your catch logs and compressed photos mirror privately to your own isolated Firebase account across devices.
+                  </p>
+                  <span className="inline-block text-[10px] bg-slate-950 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/20 font-bold">
+                    ✓ Private Per-User UID
                   </span>
                 </div>
               </div>
@@ -1173,21 +1212,21 @@ Answer:
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
                   <div className="font-bold text-emerald-400">1. Does your app collect or share user data?</div>
                   <p className="text-slate-300 font-sans text-[11px] leading-relaxed">
-                    Select <strong>Yes</strong> (for location & photos), and declare: <em>"Data is stored locally on the device for core app functionality and is not shared with third-party brokers or advertisers."</em>
+                    Select <strong>Yes</strong> (for precise location, catch photos, and optional Google account email/UID used for cross-device cloud sync), and declare: <em>&quot;Data is stored offline-first on device with optional private user-isolated cloud backup for app functionality, and is never sold or shared with third-party data brokers or advertisers.&quot;</em>
                   </p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
                   <div className="font-bold text-emerald-400">2. Is all user data collected by your app encrypted in transit?</div>
                   <p className="text-slate-300 font-sans text-[11px] leading-relaxed">
-                    Select <strong>Yes</strong>. All API endpoints and telemetry requests use HTTPS/TLS 1.3 encryption.
+                    Select <strong>Yes</strong>. All telemetry requests (USGS, Open-Meteo) and optional Firebase Auth / Firestore / Cloud Storage sync use HTTPS/TLS 1.3 encryption.
                   </p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
                   <div className="font-bold text-emerald-400">3. Do you provide a way for users to request data deletion?</div>
                   <p className="text-slate-300 font-sans text-[11px] leading-relaxed">
-                    Select <strong>Yes</strong>. Users can instantly wipe all catch logs, photos, and cached maps via the in-app <em>"Clear All Logs"</em> button, or email the developer.
+                    Select <strong>Yes</strong>. Users can delete individual catches (removed locally &amp; from cloud sync), wipe all local data via <em>&quot;Clear All Logs&quot;</em> and <em>&quot;Purge Banked Map Tiles&quot;</em>, sign out of Google Cloud, or email the developer for full cloud account deletion.
                   </p>
                 </div>
               </div>
@@ -1274,17 +1313,17 @@ Answer:
                 <h2 className="font-mono">About LEDGEr</h2>
               </div>
               <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-                <strong className="text-white">LEDGEr</strong> is a clean, no-nonsense freshwater catch log designed to record your fish quickly and accurately right from the deck. No social feeds, no ads, no public clouds broadcasting your spots—just a personal, reliable digital ledger to track your catches, bait honey holes, and environmental patterns with minimal taps.
+                <strong className="text-white">LEDGEr</strong> is a clean, no-nonsense freshwater catfish ledger designed to record your catches quickly and accurately right from the deck. No social feeds, no ads, no public maps broadcasting your spots—just a private, offline-first digital ledger with optional Google Cloud sync to track your honey holes, heat maps, rigs, and river patterns with minimal taps.
               </p>
               <p className="text-xs sm:text-sm text-slate-400 leading-relaxed pt-1">
-                Engineered with an offline-first architecture for remote river canyons and reservoirs where cellular signals don't reach.
+                Engineered for remote river canyons and reservoirs where cellular signals don&apos;t reach, hosted live at <strong className="text-orange-400 font-mono">ledgerfishing.com</strong>.
               </p>
             </div>
 
             {/* System Architecture Specs */}
             <div className="space-y-3">
               <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-400 px-1">
-                Technical Architecture & Performance Specs
+                Technical Architecture &amp; Performance Specs
               </h2>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs font-mono">
@@ -1301,20 +1340,30 @@ Answer:
                 <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
                   <div className="flex items-center gap-2 text-amber-400 font-bold">
                     <Gauge className="w-4 h-4" />
-                    <span>Open-Meteo MSL Barometric Delta</span>
+                    <span>Open-Meteo MSL Barometric &amp; Solunar</span>
                   </div>
                   <p className="text-slate-400 font-sans leading-relaxed">
-                    Computes Mean Sea Level (MSL) atmospheric pressure in inHg and calculates 3-hour front deltas (rising, falling fast, or steady) to detect pre-frontal feeding windows.
+                    Computes Mean Sea Level (MSL) atmospheric pressure in inHg, 3-hour front deltas, and astronomical Solunar feed windows with interactive Barometer &amp; Moon guides.
                   </p>
                 </div>
 
                 <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
-                  <div className="flex items-center gap-2 text-lime-400 font-bold">
-                    <Fish className="w-4 h-4" />
-                    <span>Bait Normalization Engine</span>
+                  <div className="flex items-center gap-2 text-orange-400 font-bold">
+                    <Crosshair className="w-4 h-4" />
+                    <span>Photo EXIF GPS &amp; Map Pin Picker</span>
                   </div>
                   <p className="text-slate-400 font-sans leading-relaxed">
-                    Client-side regular expression and alias pipeline that consolidates free-form angler bait entries into standardized categories for consistent historical pattern analysis.
+                    Client-side EXIF parser extracts embedded GPS and capture time before photo compression, paired with a live-GPS guard and interactive satellite crosshair picker.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
+                  <div className="flex items-center gap-2 text-amber-300 font-bold">
+                    <Flame className="w-4 h-4" />
+                    <span>Thermal Heat Map &amp; 5 Base Layers</span>
+                  </div>
+                  <p className="text-slate-400 font-sans leading-relaxed">
+                    Custom canvas thermal heat map overlay with adjustable coverage radius, river corridor interpolation, opacity, and 5 switchable satellite/nautical/topo base layers.
                   </p>
                 </div>
 
@@ -1324,80 +1373,90 @@ Answer:
                     <span>50-Mile Offline CacheStorage</span>
                   </div>
                   <p className="text-slate-400 font-sans leading-relaxed">
-                    High-throughput browser CacheStorage storing satellite imagery tiles locally across a 50-mile statute radius from your launch coordinates.
+                    Distance-aware browser CacheStorage banking satellite imagery tiles locally across a 50-mile statute radius from your verified launch ramp GPS.
                   </p>
                 </div>
 
                 <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
                   <div className="flex items-center gap-2 text-emerald-400 font-bold">
                     <Database className="w-4 h-4" />
-                    <span>IndexedDB High-Capacity Storage</span>
+                    <span>IndexedDB + Persistent Storage API</span>
                   </div>
                   <p className="text-slate-400 font-sans leading-relaxed">
-                    Catches, bait records, high-res photos, and waypoint markers are persisted in IndexedDB, capable of holding thousands of catches without bogging down.
+                    Full catch ledger and &lt;500 KB compressed binary photos stored in IndexedDB with zero 5 MB localStorage cap, OS eviction protection, and auto-repair.
                   </p>
                 </div>
 
                 <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
                   <div className="flex items-center gap-2 text-purple-400 font-bold">
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>Zero-Server Privacy Guarantee</span>
+                    <Cloud className="w-4 h-4" />
+                    <span>Private Google Cloud Sync (Optional)</span>
                   </div>
                   <p className="text-slate-400 font-sans leading-relaxed">
-                    Your honey holes and GPS coordinates never leave your device. There is no central tracking database or public feed.
+                    Optional Firebase Auth, Firestore, and Cloud Storage mirror your logs and photos privately across phone and desktop with strict per-user isolation and daily quota protection.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
+                  <div className="flex items-center gap-2 text-lime-400 font-bold">
+                    <Sparkles className="w-4 h-4" />
+                    <span>Bait Normalizer &amp; AI Card Studio</span>
+                  </div>
+                  <p className="text-slate-400 font-sans leading-relaxed">
+                    Standardizes free-form bait entries for pattern analytics, and pairs uncropped 1080×1500 trophy card canvas export with Gemini-powered angler scouting quotes.
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* Version 2.6.0 Changelog Highlights */}
+            {/* Version 2.7.0 Changelog Highlights */}
             <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-3 shadow-lg">
               <div className="flex items-center justify-between pb-2 border-b border-slate-800">
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-orange-400" />
-                  <h3 className="font-bold text-white font-mono text-sm">Version 2.6.0 Changelog Highlights</h3>
+                  <h3 className="font-bold text-white font-mono text-sm">Version 2.7.0 Changelog Highlights</h3>
                 </div>
                 <span className="text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded">
-                  Current Release • Tactical Intelligence
+                  Current Release • Precision &amp; Sync
                 </span>
               </div>
 
               <ul className="space-y-2 text-xs text-slate-300 font-sans">
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>Tactical Pattern Analytics Suite:</strong> Multi-factor correlation engine ranking presentations, rigs, baits, river flow bands, and barometric fronts by bite frequency and average weight.</span>
+                  <span><strong>Photo EXIF GPS &amp; Timestamp Auto-Detection:</strong> Automatically extracts embedded river GPS coordinates and capture time from uploaded catch photos before compression (with 1-tap relocation offer in Catch Detail).</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>Today's Tactical Gameplan ("What Should I Run Today?"):</strong> Environmental similarity engine comparing live flow rate, barometric trend, and time of day against your logged catches to output high-probability setups.</span>
+                  <span><strong>Interactive Map Pin Picker &amp; Relocator:</strong> Aim a satellite crosshair to pick exact catch spots while logging (preserving form fields) or relocate existing pins via <em>Move Pin on Map</em>.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>USGS Real-Time River Hydrology:</strong> Live streamflow (CFS) and gage height fetched from the nearest official USGS river monitoring station.</span>
+                  <span><strong>Full Inline Catch Editing &amp; Repeat Logging:</strong> Edit species, weight, length, boat/bank mode, date/time, tactical setup, field notes, and photos (add, replace, rotate 90°, remove), plus 1-tap <em>Log Another Fish Here</em>.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>Bait Normalization Engine:</strong> Dynamic alias consolidation turning deck shorthand into clean, unified bait analytics across your entire ledger.</span>
+                  <span><strong>Live GPS Verification &amp; Stale-GPS Guard:</strong> Displays clear location source badges (CURRENT GPS, MAP SPOT, PHOTO GPS, CUSTOM SPOT) and warns if live GPS hasn&apos;t locked yet so stale coordinates are never silently stamped.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>1-Tap Setup Prefill ("Deploy to Log"):</strong> Automatically seeds species, presentation, bait, depth, and structure into the 10-second catch logger.</span>
+                  <span><strong>Google Account Multi-Device Cloud Sync &amp; Storage Upgrade:</strong> Full IndexedDB catch ledger migration, OS Persistent Storage Protection meter, private Firebase Firestore + Cloud Storage photo offloading, and daily quota protection.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>Trophy Mode Slicing (10+ & 20+ Lbs):</strong> Filter pattern analytics specifically for monster catches to isolate big-fish rigs from dink-catchers.</span>
+                  <span><strong>Catch GPS Thermal Heat Map &amp; 5 Map Base Layers:</strong> Live density overlay with Norm/Wide/Ultra spread, connected river corridors, opacity controls, and Hybrid Satellite / Nautical / Dark / Topo / ESRI views.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>Smart GPS 50-Mile Offline Map Banking:</strong> Distance-aware tile caching that skips re-downloading when returning to familiar boat ramps.</span>
+                  <span><strong>Trophy Card Studio &amp; Showcase Theater:</strong> 100% uncropped aspect-ratio locked photo fit with ambient backdrop, 90° rotation, swipeable Deck Filmstrip, Theater Mode, Gemini AI scouting quotes, and clean 1080×1500 PNG exports via same-origin photo proxy.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>IndexedDB Photo Auto-Repair:</strong> Bulletproof 2-tier binary photo recovery that prevents broken image icons after offline river excursions.</span>
+                  <span><strong>Interactive Barometer &amp; Lunar Master Guides:</strong> Tap Pressure or Moon directly in the live ticker to inspect bite timing dials and phase breakdowns alongside USGS streamflow &amp; Today&apos;s Tactical Gameplan.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>Decoupled Map Navigation & Pin Snap:</strong> Free camera navigation without overriding vessel GPS, plus in-place coordinate adjustment.</span>
+                  <span><strong>Tactical Pattern Analytics, 50-Mile Map Banking &amp; Android Back Gestures:</strong> Multi-factor rig/bait/flow/pressure matrices, distance-aware offline tile caching, and native Android back-button modal handling.</span>
                 </li>
               </ul>
             </div>
