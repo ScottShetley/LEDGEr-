@@ -27,7 +27,7 @@ import {
   Flame,
   ArrowLeft,
 } from 'lucide-react';
-import { CatchLog, FishingMode, LiveGpsState, MapFilterState, BankedMapInfo, BankingProgress } from '../types';
+import { CatchLog, LiveGpsState, MapFilterState, BankedMapInfo, BankingProgress } from '../types';
 import { offlineMapService, haversineDistanceMiles } from '../services/offlineMapService';
 import {
   getLastKnownLocation,
@@ -51,7 +51,6 @@ interface MapViewProps {
   onSelectCatch: (log: CatchLog) => void;
   gpsState: LiveGpsState;
   onRefreshGps: () => void;
-  currentMode: FishingMode;
   onDropPin: (coords?: { lat: number; lon: number }) => void;
   filterState: MapFilterState;
   onUpdateFilters: (filters: Partial<MapFilterState>) => void;
@@ -62,6 +61,14 @@ interface MapViewProps {
   locationPicker?: MapLocationPickerState | null;
   onConfirmLocationPicker?: (coords: { lat: number; lon: number }) => void;
   onCancelLocationPicker?: () => void;
+  showHeatMap: boolean;
+  setShowHeatMap: React.Dispatch<React.SetStateAction<boolean>>;
+  showHeatMapSettings: boolean;
+  setShowHeatMapSettings: React.Dispatch<React.SetStateAction<boolean>>;
+  showFilterDrawer: boolean;
+  setShowFilterDrawer: React.Dispatch<React.SetStateAction<boolean>>;
+  showOfflineMapCard: boolean;
+  setShowOfflineMapCard: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
 interface ClusterGroup {
@@ -77,7 +84,6 @@ export const MapView: React.FC<MapViewProps> = ({
   onSelectCatch,
   gpsState,
   onRefreshGps,
-  currentMode,
   onDropPin,
   filterState,
   onUpdateFilters,
@@ -88,6 +94,14 @@ export const MapView: React.FC<MapViewProps> = ({
   locationPicker = null,
   onConfirmLocationPicker,
   onCancelLocationPicker,
+  showHeatMap,
+  setShowHeatMap,
+  showHeatMapSettings,
+  setShowHeatMapSettings,
+  showFilterDrawer,
+  setShowFilterDrawer,
+  showOfflineMapCard,
+  setShowOfflineMapCard,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -100,24 +114,13 @@ export const MapView: React.FC<MapViewProps> = ({
 
   const [currentZoom, setCurrentZoom] = useState(13);
   const [mapType, setMapType] = useState<'satellite' | 'street' | 'dark' | 'topo' | 'esri'>('satellite');
-  const [showFilterDrawer, setShowFilterDrawer] = useState(false);
   const [showLayerMenu, setShowLayerMenu] = useState(false);
   const [showCrosshairs, setShowCrosshairs] = useState(false);
   const [centerCoords, setCenterCoords] = useState<{ lat: number; lon: number } | null>(null);
   const [activeCluster, setActiveCluster] = useState<ClusterGroup | null>(null);
   const [mapReady, setMapReady] = useState(false);
 
-  // Catch GPS Heat Map Overlay State
-  const [showHeatMap, setShowHeatMap] = useState<boolean>(() => {
-    try {
-      const stored = localStorage.getItem('ledger_show_heatmap');
-      if (stored !== null) return stored === 'true';
-      return true; // Default ON so changes are immediately visible
-    } catch {
-      return true;
-    }
-  });
-  const [showHeatMapSettings, setShowHeatMapSettings] = useState<boolean>(false);
+  // Catch GPS Heat Map Overlay Settings
   const [heatOpacity, setHeatOpacity] = useState<number>(0.85);
   const [showPinsOnHeat, setShowPinsOnHeat] = useState<boolean>(true);
   const [heatSpread, setHeatSpread] = useState<'standard' | 'wide' | 'ultra'>(() => {
@@ -144,7 +147,6 @@ export const MapView: React.FC<MapViewProps> = ({
     total: 0,
     percent: 0,
   });
-  const [showOfflineMapCard, setShowOfflineMapCard] = useState(false);
   const [showCoverageCircle, setShowCoverageCircle] = useState(false);
   const bankedCircleLayerRef = useRef<L.Circle | null>(null);
 
@@ -909,109 +911,15 @@ export const MapView: React.FC<MapViewProps> = ({
         </div>
       )}
 
-      {/* Top Left: Quick Status Chips (hidden while picking location to keep viewport unobstructed) */}
-      {!locationPicker && (
-      <div className="absolute top-3 left-3 z-[25] flex flex-wrap items-center gap-1.5 sm:gap-2 max-w-[calc(100vw-120px)] pointer-events-auto">
-        {/* Heat Map Quick Toggle & Settings */}
-        <div className="flex items-center rounded-xl overflow-hidden shadow-xl border border-slate-700 bg-[#1E293B]/90 backdrop-blur transition shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              const next = !showHeatMap;
-              setShowHeatMap(next);
-              if (!next) {
-                setShowHeatMapSettings(false);
-              }
-              try {
-                localStorage.setItem('ledger_show_heatmap', String(next));
-              } catch {
-                // ignore
-              }
-            }}
-            title="Toggle Catch GPS Thermal Heat Map"
-            className={`flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 font-bold text-[11px] sm:text-xs font-mono transition cursor-pointer active:scale-95 ${
-              showHeatMap
-                ? 'bg-gradient-to-r from-amber-500 to-red-600 text-white font-black shadow-[0_0_15px_rgba(249,115,22,0.6)]'
-                : 'text-amber-400 hover:bg-slate-800'
-            }`}
-          >
-            <Flame className={`w-3.5 h-3.5 shrink-0 ${showHeatMap ? 'fill-white text-white' : 'text-amber-400'}`} />
-            <span>{showHeatMap ? 'HEAT: ON' : 'HEAT'}</span>
-          </button>
-
-          {showHeatMap && (
-            <button
-              type="button"
-              onClick={() => setShowHeatMapSettings(!showHeatMapSettings)}
-              title={showHeatMapSettings ? 'Hide Heat Map Settings' : 'Configure Heat Map Settings'}
-              className={`px-2 py-1.5 border-l border-amber-400/40 text-white hover:bg-black/20 transition cursor-pointer active:scale-95 flex items-center justify-center ${
-                showHeatMapSettings ? 'bg-black/40 text-amber-300' : 'text-white/80'
-              }`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setShowFilterDrawer(!showFilterDrawer)}
-          className={`flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-mono shadow-xl backdrop-blur transition border cursor-pointer active:scale-95 shrink-0 ${
-            activeFiltersCount > 0
-              ? 'bg-[#F97316] text-white border-orange-400 font-bold'
-              : 'bg-[#1E293B]/90 text-slate-200 border-slate-700 hover:bg-slate-800'
-          }`}
-        >
-          <Filter className="w-3.5 h-3.5 shrink-0" />
-          <span>FILTERS{activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ''}</span>
-        </button>
-
-        {/* 50-Mile Offline Map Banking Widget */}
-        <div className="relative shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowOfflineMapCard(!showOfflineMapCard)}
-            title="50-Mile Offline Satellite Map Banking"
-            className={`flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-mono shadow-xl backdrop-blur transition border cursor-pointer active:scale-95 ${
-              bankingProgress.isBanking
-                ? 'bg-amber-500/20 text-amber-300 border-amber-400 font-bold animate-pulse'
-                : bankedInfo.status === 'ready' && bankedInfo.tileCount > 0
-                ? 'bg-[#1E293B]/90 text-cyan-400 border-cyan-500/50 hover:bg-cyan-950/40 hover:border-cyan-400 font-semibold'
-                : 'bg-[#1E293B]/90 text-slate-300 border-slate-700 hover:bg-slate-800'
-            }`}
-          >
-            {bankingProgress.isBanking ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400 shrink-0" />
-                <span>BANKING {bankingProgress.percent}%</span>
-              </>
-            ) : bankedInfo.status === 'ready' && bankedInfo.tileCount > 0 ? (
-              <>
-                <Satellite className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <span className="hidden sm:inline">50-MI BANKED</span>
-                <span className="sm:hidden">50-MI</span>
-              </>
-            ) : (
-              <>
-                <Download className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                <span className="hidden sm:inline">BANK 50-MI MAP</span>
-                <span className="sm:hidden">50-MI</span>
-              </>
-            )}
-          </button>
-
-          {/* Backdrop for click-outside dismiss */}
-          {showOfflineMapCard && (
-            <div
-              className="fixed inset-0 z-[38] bg-slate-950/70 backdrop-blur-xs transition-opacity animate-in fade-in duration-150"
-              onClick={() => setShowOfflineMapCard(false)}
-              aria-label="Close offline map banking dialog"
-            />
-          )}
-
-          {/* Offline Map Banking Popover Card (Full Responsive: Fits All Screen Sizes) */}
-          {showOfflineMapCard && (
-            <div className="fixed inset-x-3 top-14 sm:absolute sm:left-0 sm:top-11 sm:inset-x-auto w-auto sm:w-96 max-w-[calc(100vw-24px)] max-h-[calc(100vh-80px)] overflow-y-auto bg-[#0F172A]/98 border border-cyan-500/40 rounded-2xl p-3.5 sm:p-4 shadow-2xl backdrop-blur-md z-[40] text-xs font-mono space-y-3 animate-in fade-in zoom-in-95 duration-150 text-slate-200 scrollbar-thin">
+      {/* 50-Mile Offline Map Banking Popover Card (Triggered from right-lower barometer bezel) */}
+      {!locationPicker && showOfflineMapCard && (
+        <>
+          <div
+            className="fixed inset-0 z-[38] bg-slate-950/70 backdrop-blur-xs transition-opacity animate-in fade-in duration-150"
+            onClick={() => setShowOfflineMapCard(false)}
+            aria-label="Close offline map banking dialog"
+          />
+          <div className="absolute inset-x-3 top-[116px] sm:left-[190px] sm:top-3 sm:inset-x-auto w-auto sm:w-96 max-w-[calc(100vw-24px)] max-h-[calc(100%-130px)] sm:max-h-[calc(100%-24px)] overflow-y-auto bg-[#0F172A]/98 border border-cyan-500/40 rounded-2xl p-3.5 sm:p-4 shadow-2xl backdrop-blur-md z-[40] text-xs font-mono space-y-3 animate-in fade-in zoom-in-95 duration-150 text-slate-200 scrollbar-thin pointer-events-auto">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-800">
                   <div className="flex items-center gap-2">
                     <div className="p-1.5 bg-cyan-500/20 text-cyan-400 rounded-lg border border-cyan-500/30">
@@ -1227,9 +1135,7 @@ export const MapView: React.FC<MapViewProps> = ({
                   </div>
                 </div>
               </div>
-          )}
-        </div>
-      </div>
+        </>
       )}
 
 
@@ -1658,9 +1564,9 @@ export const MapView: React.FC<MapViewProps> = ({
         </div>
       )}
 
-      {/* Filter Drawer Overlay */}
+      {/* Filter Drawer Overlay (Positioned cleanly beside the circular bezel on desktop & below it on mobile) */}
       {showFilterDrawer && (
-        <div className="absolute top-14 left-3 right-3 sm:right-auto z-[1100] sm:w-80 p-4 rounded-2xl bg-[#1E293B]/98 border border-slate-700 shadow-2xl backdrop-blur text-xs font-mono space-y-3">
+        <div className="absolute top-[116px] left-3 right-3 sm:top-3 sm:left-[190px] sm:right-auto z-[1100] sm:w-80 p-4 rounded-2xl bg-[#1E293B]/98 border border-slate-700 shadow-2xl backdrop-blur text-xs font-mono space-y-3">
           <div className="flex items-center justify-between border-b border-slate-700 pb-2">
             <span className="font-bold text-slate-100 uppercase tracking-wider flex items-center gap-1.5">
               <SlidersHorizontal className="w-3.5 h-3.5 text-[#F97316]" />

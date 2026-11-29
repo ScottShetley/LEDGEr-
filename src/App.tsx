@@ -74,6 +74,43 @@ export default function App() {
   const [isMoonModalOpen, setIsMoonModalOpen] = useState(false);
   const [isPressureModalOpen, setIsPressureModalOpen] = useState(false);
 
+  // Tactical Map Bezel Command Controls (Heat Map, Filters Drawer, 50-Mile Offline Bank)
+  const [showHeatMap, setShowHeatMap] = useState<boolean>(() => {
+    try {
+      const stored = localStorage.getItem('ledger_show_heatmap');
+      if (stored !== null) return stored === 'true';
+      return true;
+    } catch {
+      return true;
+    }
+  });
+  const [showHeatMapSettings, setShowHeatMapSettings] = useState<boolean>(false);
+  const [showFilterDrawer, setShowFilterDrawer] = useState<boolean>(false);
+  const [showOfflineMapCard, setShowOfflineMapCard] = useState<boolean>(false);
+
+  const handleToggleHeatFromBezel = useCallback(() => {
+    setShowHeatMap((prev) => {
+      const next = !prev;
+      setShowHeatMapSettings(next);
+      try {
+        localStorage.setItem('ledger_show_heatmap', String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleFiltersFromBezel = useCallback(() => {
+    setShowOfflineMapCard(false);
+    setShowFilterDrawer((prev) => !prev);
+  }, []);
+
+  const handleToggleOfflineFromBezel = useCallback(() => {
+    setShowFilterDrawer(false);
+    setShowOfflineMapCard((prev) => !prev);
+  }, []);
+
   // PWA Install Prompt State
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
@@ -510,6 +547,11 @@ export default function App() {
 
   // Catch Operations
   const handleSaveNewCatch = async (newLog: CatchLog, photoBlob?: Blob | null) => {
+    // Remember the angler's Boat/Bank selection for the next catch
+    if (newLog.mode && newLog.mode !== mode) {
+      handleModeChange(newLog.mode);
+    }
+
     // 1. Immediately update UI state with isSynced: false (no network lag)
     setCatches((prev) => [newLog, ...prev.filter((c) => c.id !== newLog.id)]);
 
@@ -753,10 +795,8 @@ export default function App() {
   return (
     <div className="h-[100dvh] max-h-[100dvh] w-full bg-slate-950 text-slate-100 flex flex-col overflow-hidden antialiased selection:bg-orange-500 selection:text-white">
       
-      {/* Tactical Header with Brand, Platform Mode & GPS */}
+      {/* Tactical Header with Brand & GPS */}
       <Header
-        mode={mode}
-        onModeChange={handleModeChange}
         gpsState={gpsState}
         onRefreshGps={startGpsWatch}
         activeView={activeView}
@@ -772,6 +812,17 @@ export default function App() {
       <LiveTicker
         weather={liveWeather}
         solunar={solunar}
+        isMapView={activeView === 'map'}
+        mapBezelControls={{
+          heatActive: showHeatMap,
+          onToggleHeat: handleToggleHeatFromBezel,
+          activeFiltersCount:
+            (filterState.species.length > 0 ? 1 : 0) + (filterState.mode !== 'all' ? 1 : 0),
+          filterOpen: showFilterDrawer,
+          onToggleFilters: handleToggleFiltersFromBezel,
+          offlineOpen: showOfflineMapCard,
+          onToggleOffline: handleToggleOfflineFromBezel,
+        }}
         onOpenMoonGuide={() => setIsMoonModalOpen(true)}
         onOpenPressureGuide={() => setIsPressureModalOpen(true)}
       />
@@ -785,7 +836,6 @@ export default function App() {
             onSelectCatch={setSelectedCatch}
             gpsState={gpsState}
             onRefreshGps={startGpsWatch}
-            currentMode={mode}
             onDropPin={handleTriggerDropPin}
             filterState={filterState}
             onUpdateFilters={(f) => setFilterState(prev => ({ ...prev, ...f }))}
@@ -796,6 +846,14 @@ export default function App() {
             locationPicker={mapLocationPicker}
             onConfirmLocationPicker={handleConfirmLocationPicker}
             onCancelLocationPicker={handleCancelLocationPicker}
+            showHeatMap={showHeatMap}
+            setShowHeatMap={setShowHeatMap}
+            showHeatMapSettings={showHeatMapSettings}
+            setShowHeatMapSettings={setShowHeatMapSettings}
+            showFilterDrawer={showFilterDrawer}
+            setShowFilterDrawer={setShowFilterDrawer}
+            showOfflineMapCard={showOfflineMapCard}
+            setShowOfflineMapCard={setShowOfflineMapCard}
           />
         </div>
 
@@ -807,7 +865,6 @@ export default function App() {
               onCenterOnMap={handleCenterOnMap}
               onDeleteCatch={handleDeleteCatch}
               onOpenTrophyCard={(log) => setTrophyCardCatch(log)}
-              onLogAnother={handleLogAnotherAtSpot}
             />
           </div>
         )}

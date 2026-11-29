@@ -203,6 +203,7 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
     setLaunchPin(nextPin);
     try {
       localStorage.setItem(LAUNCH_PIN_STORAGE_KEY, JSON.stringify(nextPin));
+      window.dispatchEvent(new Event('bglb_barometer_pin_changed'));
     } catch {
       // Ignore storage quota errors
     }
@@ -212,6 +213,7 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
     setLaunchPin(null);
     try {
       localStorage.removeItem(LAUNCH_PIN_STORAGE_KEY);
+      window.dispatchEvent(new Event('bglb_barometer_pin_changed'));
     } catch {
       // Ignore storage errors
     }

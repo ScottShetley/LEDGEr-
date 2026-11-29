@@ -40,6 +40,92 @@ export function getDialConditionRating(inHg: number): DialConditionRating {
   return 'POOR';
 }
 
+export type CatfishBiteVerdictLevel = 'PRIME' | 'GOOD' | 'FAIR' | 'TOUGH';
+
+export interface CatfishPressureVerdict {
+  level: CatfishBiteVerdictLevel;
+  badgeText: string;
+  summary: string;
+  accentHex: string;
+  glowRgba: string;
+  badgeClass: string;
+  podTintClass: string;
+  trendTextClass: string;
+}
+
+/**
+ * Single source of truth for catfish barometric bite quality.
+ * Matches PressureGuideModal zones so the mini dial, ticker badge, and full guide always agree:
+ * - Falling (pre-frontal) -> PRIME (feeding frenzy)
+ * - Rising & >= 30.10 -> TOUGH (post-front bluebird lockdown)
+ * - Low (< 29.75) -> GOOD (overcast roaming bite)
+ * - Prolonged High (> 30.20) -> FAIR (slowly acclimating)
+ * - Steady / Normal (29.75 - 30.20) -> GOOD (reliable baseline)
+ */
+export function getCatfishPressureVerdict(
+  inHg: number,
+  trend: 'rising' | 'falling' | 'steady'
+): CatfishPressureVerdict {
+  if (trend === 'falling') {
+    return {
+      level: 'PRIME',
+      badgeText: '🔥 PRIME',
+      summary: 'Pre-frontal drop — peak catfish feeding frenzy',
+      accentHex: '#34d399',
+      glowRgba: 'rgba(16, 185, 129, 0.45)',
+      badgeClass: 'bg-emerald-400 text-slate-950 font-black shadow-[0_0_10px_rgba(16,185,129,0.5)]',
+      podTintClass: 'bg-emerald-950/35 hover:bg-emerald-900/50',
+      trendTextClass: 'text-emerald-400',
+    };
+  }
+  if (trend === 'rising' && inHg >= 30.1) {
+    return {
+      level: 'TOUGH',
+      badgeText: 'TOUGH',
+      summary: 'Rising high pressure — post-front bluebird lockdown',
+      accentHex: '#fb7185',
+      glowRgba: 'rgba(244, 63, 94, 0.42)',
+      badgeClass: 'bg-rose-500/90 text-white font-black',
+      podTintClass: 'bg-rose-950/35 hover:bg-rose-900/45',
+      trendTextClass: 'text-rose-400',
+    };
+  }
+  if (inHg < 29.75) {
+    return {
+      level: 'GOOD',
+      badgeText: 'GOOD',
+      summary: 'Low overcast pressure — roaming catfish bite',
+      accentHex: '#38bdf8',
+      glowRgba: 'rgba(56, 189, 248, 0.38)',
+      badgeClass: 'bg-sky-400/90 text-slate-950 font-black',
+      podTintClass: 'bg-sky-950/30 hover:bg-sky-900/45',
+      trendTextClass: 'text-sky-300',
+    };
+  }
+  if (inHg > 30.2) {
+    return {
+      level: 'FAIR',
+      badgeText: 'FAIR',
+      summary: 'Prolonged high pressure — focus on deep cover & dawn/dusk',
+      accentHex: '#fbbf24',
+      glowRgba: 'rgba(245, 158, 11, 0.38)',
+      badgeClass: 'bg-amber-400/90 text-slate-950 font-black',
+      podTintClass: 'bg-amber-950/30 hover:bg-amber-900/45',
+      trendTextClass: 'text-amber-300',
+    };
+  }
+  return {
+    level: 'GOOD',
+    badgeText: 'GOOD',
+    summary: 'Steady baseline pressure — reliable ledge & channel bite',
+    accentHex: '#4ade80',
+    glowRgba: 'rgba(74, 222, 128, 0.32)',
+    badgeClass: 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/45 font-bold',
+    podTintClass: 'bg-slate-900/70 hover:bg-emerald-950/35',
+    trendTextClass: 'text-emerald-300',
+  };
+}
+
 function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
   const rad = ((angleDeg - 90) * Math.PI) / 180;
   return {
@@ -781,6 +867,792 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
           fill="url(#baro-glass-sheen)"
           pointerEvents="none"
         />
+      </svg>
+    </div>
+  );
+};
+
+export interface MiniBarometerDialProps {
+  pressureInHg: number;
+  referencePressureInHg: number;
+  trend: 'rising' | 'falling' | 'steady';
+  compact?: boolean;
+  className?: string;
+}
+
+/**
+ * Compact marine-dash version of FishingBarometerDial designed for the top-left
+ * of the Tactical Map info bar. Uses high-visibility fishing-condition arc colors
+ * (Emerald = Prime/Good, Amber = Fair, Rose = Tough/Extreme) plus live red & gold
+ * reference needles so anglers can judge conditions at a 1-second glance.
+ */
+export const MiniBarometerDial: React.FC<MiniBarometerDialProps> = ({
+  pressureInHg,
+  referencePressureInHg,
+  trend,
+  compact = false,
+  className = '',
+}) => {
+  const redAngle = pressureToAngleDeg(pressureInHg);
+  const goldAngle = pressureToAngleDeg(referencePressureInHg);
+  const verdict = getCatfishPressureVerdict(pressureInHg, trend);
+
+  const miniGeometry = useMemo(() => {
+    const bezelPath = createBezelLugsPath(CX, CY);
+    // Color-coded fishing arc zones (bold thickness for crisp legibility at 56-68px)
+    const leftToughPath = createAnnularSectorPath(CX, CY, 118, 178, -108, -32);
+    const leftFairPath = createAnnularSectorPath(CX, CY, 118, 178, -32, -18);
+    const centerGoodPath = createAnnularSectorPath(CX, CY, 118, 178, -18, 28);
+    const rightFairPath = createAnnularSectorPath(CX, CY, 118, 178, 28, 65);
+    const rightToughPath = createAnnularSectorPath(CX, CY, 118, 178, 65, 108);
+
+    // Clean major ticks every 0.20 inHg (29.0 .. 31.0) so they stay sharp when small
+    const ticks: Array<{ x1: number; y1: number; x2: number; y2: number; major: boolean; key: number }> = [];
+    for (let i = 0; i <= 10; i++) {
+      const val = 29 + i * 0.2;
+      const deg = pressureToAngleDeg(val);
+      const major = i === 0 || i === 5 || i === 10;
+      const p1 = polarToCartesian(CX, CY, major ? 124 : 138, deg);
+      const p2 = polarToCartesian(CX, CY, 174, deg);
+      ticks.push({ x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, major, key: i });
+    }
+
+    return {
+      bezelPath,
+      leftToughPath,
+      leftFairPath,
+      centerGoodPath,
+      rightFairPath,
+      rightToughPath,
+      ticks,
+    };
+  }, []);
+
+  return (
+    <div className={`relative select-none ${className}`}>
+      <svg
+        viewBox="0 0 500 500"
+        className="w-full h-full block"
+        role="img"
+        aria-label={`Mini barometer ${pressureInHg.toFixed(2)} inHg, ${verdict.level} fishing pressure`}
+      >
+        <defs>
+          <radialGradient id="mini-baro-rubber" cx="35%" cy="28%" r="72%">
+            <stop offset="0%" stopColor="#3c4350" />
+            <stop offset="55%" stopColor="#1e2430" />
+            <stop offset="100%" stopColor="#0b0f17" />
+          </radialGradient>
+          <radialGradient id="mini-baro-face" cx="50%" cy="42%" r="60%">
+            <stop offset="0%" stopColor="#18202c" />
+            <stop offset="70%" stopColor="#0b0f17" />
+            <stop offset="100%" stopColor="#05070b" />
+          </radialGradient>
+          <radialGradient id="mini-baro-brass" cx="36%" cy="32%" r="68%">
+            <stop offset="0%" stopColor="#fff5c8" />
+            <stop offset="45%" stopColor="#e6c05e" />
+            <stop offset="100%" stopColor="#7c5b17" />
+          </radialGradient>
+          <linearGradient id="mini-baro-glass" x1="15%" y1="5%" x2="72%" y2="68%">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.16" />
+            <stop offset="45%" stopColor="#ffffff" stopOpacity="0.03" />
+            <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+
+        {/* Notched Marine Bezel */}
+        <path
+          d={miniGeometry.bezelPath}
+          fill="url(#mini-baro-rubber)"
+          stroke="#090d14"
+          strokeWidth="6"
+          strokeLinejoin="round"
+        />
+        {/* Live Condition Accent Ring */}
+        <circle
+          cx={CX}
+          cy={CY}
+          r={204}
+          fill="#0a0e16"
+          stroke={verdict.accentHex}
+          strokeOpacity="0.7"
+          strokeWidth="8"
+        />
+        {/* Deep Dark Dial Face */}
+        <circle cx={CX} cy={CY} r={192} fill="url(#mini-baro-face)" />
+
+        {/* High-Visibility Fishing Condition Arc */}
+        <g stroke="#080c12" strokeWidth="5" strokeLinejoin="round">
+          <path d={miniGeometry.leftToughPath} fill="#f43f5e" fillOpacity="0.88" />
+          <path d={miniGeometry.leftFairPath} fill="#f59e0b" fillOpacity="0.92" />
+          <path d={miniGeometry.centerGoodPath} fill="#10b981" fillOpacity="0.95" />
+          <path d={miniGeometry.rightFairPath} fill="#f59e0b" fillOpacity="0.92" />
+          <path d={miniGeometry.rightToughPath} fill="#f43f5e" fillOpacity="0.88" />
+        </g>
+
+        {/* Crisp Major Scale Ticks */}
+        <g stroke="#05070b" strokeLinecap="round">
+          {miniGeometry.ticks.map((t) => (
+            <line
+              key={t.key}
+              x1={t.x1}
+              y1={t.y1}
+              x2={t.x2}
+              y2={t.y2}
+              strokeWidth={t.major ? 10 : 5.5}
+            />
+          ))}
+        </g>
+
+        {/* Crisp 29 / 30 / 31 Scale Numerals + Bold Lower Status Readout (on full mini dial) */}
+        {!compact && (
+          <>
+            <g
+              fill="#e2e8f0"
+              textAnchor="middle"
+              dominantBaseline="central"
+              fontFamily="ui-sans-serif, system-ui, -apple-system, sans-serif"
+              fontSize="34"
+              fontWeight="900"
+            >
+              <text x="156" y="258">29</text>
+              <text x={CX} y="156">30</text>
+              <text x="344" y="258">31</text>
+            </g>
+            <g textAnchor="middle" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">
+              <text
+                x={CX}
+                y={352}
+                fill={verdict.accentHex}
+                fontSize="66"
+                fontWeight="900"
+                letterSpacing="1"
+              >
+                {verdict.level}
+              </text>
+              <text
+                x={CX}
+                y={404}
+                fill="#cbd5e1"
+                fontSize="44"
+                fontWeight="800"
+              >
+                {pressureInHg.toFixed(2)}
+              </text>
+            </g>
+          </>
+        )}
+
+        {/* Gold 3h / Launch Reference Needle */}
+        <g
+          style={{
+            transform: `rotate(${goldAngle}deg)`,
+            transformOrigin: `${CX}px ${CY}px`,
+            transition: 'transform 650ms cubic-bezier(0.16, 1, 0.3, 1)',
+          }}
+        >
+          <polygon points="241,250 259,250 254,84 246,84" fill="#f5d273" stroke="#6b4e12" strokeWidth="3" />
+        </g>
+
+        {/* Bright Red Live Pressure Needle */}
+        <g
+          style={{
+            transform: `rotate(${redAngle}deg)`,
+            transformOrigin: `${CX}px ${CY}px`,
+            transition: 'transform 650ms cubic-bezier(0.16, 1, 0.3, 1)',
+          }}
+        >
+          <polygon points="238,250 262,250 255,68 245,68" fill="#ff4733" stroke="#7f1208" strokeWidth="3" />
+          <polygon points="239,250 261,250 266,310 234,310" fill="#dc2626" />
+        </g>
+
+        {/* Machined Brass Center Hub */}
+        <circle cx={CX} cy={CY} r={34} fill="url(#mini-baro-brass)" stroke="#4f370c" strokeWidth="5" />
+        <circle cx={CX - 8} cy={CY - 8} r={8} fill="#ffffff" fillOpacity="0.4" />
+
+        {/* Curved Glass Lens Sheen */}
+        <path
+          d="M 88 180 A 184 184 0 0 1 395 135 A 210 150 0 0 0 88 180 Z"
+          fill="url(#mini-baro-glass)"
+          pointerEvents="none"
+        />
+      </svg>
+    </div>
+  );
+};
+
+export interface BarometerCommandBezelProps {
+  pressureInHg: number;
+  referencePressureInHg: number;
+  trend: 'rising' | 'falling' | 'steady';
+  onOpenPressureGuide: () => void;
+  heatActive: boolean;
+  onToggleHeat: () => void;
+  activeFiltersCount: number;
+  filterOpen: boolean;
+  onToggleFilters: () => void;
+  offlineReady: boolean;
+  isBanking: boolean;
+  bankingPercent: number;
+  offlineOpen: boolean;
+  onToggleOffline: () => void;
+  className?: string;
+}
+
+/**
+ * Integrated Marine Helm Command Pod:
+ * Combines the live fishing barometer dial at center with a prominent machined
+ * metallic lower bezel split into 3 curved arc buttons:
+ * - Left-lower bevel (8 o'clock): Catch GPS Heat Map toggle
+ * - Bottom-center bevel (6 o'clock): Map Pin Filters drawer
+ * - Right-lower bevel (4 o'clock): 50-Mile Offline River Bank dialog
+ */
+export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
+  pressureInHg,
+  referencePressureInHg,
+  trend,
+  onOpenPressureGuide,
+  heatActive,
+  onToggleHeat,
+  activeFiltersCount,
+  filterOpen,
+  onToggleFilters,
+  offlineReady,
+  isBanking,
+  bankingPercent,
+  offlineOpen,
+  onToggleOffline,
+  className = '',
+}) => {
+  const BCX = 320;
+  const BCY = 320;
+  const redAngle = pressureToAngleDeg(pressureInHg);
+  const goldAngle = pressureToAngleDeg(referencePressureInHg);
+  const verdict = getCatfishPressureVerdict(pressureInHg, trend);
+
+  const geom = useMemo(() => {
+    // Upper solid machined bezel collar (-84 deg to +84 deg)
+    const upperBezelPath = createAnnularSectorPath(BCX, BCY, 214, 304, -84, 84);
+
+    // 3 sculpted curved lower bezel buttons (symmetrical across the exposed lower half)
+    const heatBezelPath = createAnnularSectorPath(BCX, BCY, 216, 304, 214, 273);
+    const filterBezelPath = createAnnularSectorPath(BCX, BCY, 216, 304, 150, 210);
+    const offlineBezelPath = createAnnularSectorPath(BCX, BCY, 216, 304, 87, 146);
+
+    // Bright chamfered outer rim arcs on each curved lower button so the lower bevel stands out clearly
+    const heatRimPath = createAnnularSectorPath(BCX, BCY, 297, 304, 215, 272);
+    const filterRimPath = createAnnularSectorPath(BCX, BCY, 297, 304, 151, 209);
+    const offlineRimPath = createAnnularSectorPath(BCX, BCY, 297, 304, 88, 145);
+
+    // Icon anchor points (dead center of each curved bezel button, upright)
+    const heatPos = polarToCartesian(BCX, BCY, 259, 243.5);
+    const filterPos = polarToCartesian(BCX, BCY, 259, 180);
+    const offlinePos = polarToCartesian(BCX, BCY, 259, 116.5);
+
+    // Subtle decorative grip notches along the upper metallic bezel
+    const upperNotches: Array<{ x1: number; y1: number; x2: number; y2: number; key: number }> = [];
+    for (let deg = -72; deg <= 72; deg += 18) {
+      const p1 = polarToCartesian(BCX, BCY, 266, deg);
+      const p2 = polarToCartesian(BCX, BCY, 294, deg);
+      upperNotches.push({ x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, key: deg });
+    }
+
+    // Inner barometer color-coded fishing arc zones
+    const leftToughPath = createAnnularSectorPath(BCX, BCY, 120, 178, -108, -32);
+    const leftFairPath = createAnnularSectorPath(BCX, BCY, 120, 178, -32, -18);
+    const centerGoodPath = createAnnularSectorPath(BCX, BCY, 120, 178, -18, 28);
+    const rightFairPath = createAnnularSectorPath(BCX, BCY, 120, 178, 28, 65);
+    const rightToughPath = createAnnularSectorPath(BCX, BCY, 120, 178, 65, 108);
+
+    // Inner scale ticks (29.0 .. 31.0 every 0.20 inHg)
+    const ticks: Array<{ x1: number; y1: number; x2: number; y2: number; major: boolean; key: number }> = [];
+    for (let i = 0; i <= 10; i++) {
+      const val = 29 + i * 0.2;
+      const deg = pressureToAngleDeg(val);
+      const major = i === 0 || i === 5 || i === 10;
+      const p1 = polarToCartesian(BCX, BCY, major ? 126 : 140, deg);
+      const p2 = polarToCartesian(BCX, BCY, 174, deg);
+      ticks.push({ x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, major, key: i });
+    }
+
+    return {
+      upperBezelPath,
+      heatBezelPath,
+      filterBezelPath,
+      offlineBezelPath,
+      heatRimPath,
+      filterRimPath,
+      offlineRimPath,
+      heatPos,
+      filterPos,
+      offlinePos,
+      upperNotches,
+      leftToughPath,
+      leftFairPath,
+      centerGoodPath,
+      rightFairPath,
+      rightToughPath,
+      ticks,
+    };
+  }, []);
+
+  const isFilterHighlighted = activeFiltersCount > 0 || filterOpen;
+  const isOfflineCyan = !isBanking && (offlineReady || offlineOpen);
+
+  return (
+    <div className={`relative select-none ${className}`}>
+      <svg
+        viewBox="0 0 640 640"
+        className="w-full h-full block overflow-visible"
+        role="group"
+        aria-label="Marine barometer and tactical map bezel controls"
+      >
+        <defs>
+          {/* Pronounced machined metallic chassis & lower bevel lighting */}
+          <linearGradient id="cmd-outer-chassis" x1="15%" y1="5%" x2="85%" y2="95%">
+            <stop offset="0%" stopColor="#64748b" />
+            <stop offset="35%" stopColor="#334155" />
+            <stop offset="70%" stopColor="#475569" />
+            <stop offset="100%" stopColor="#94a3b8" />
+          </linearGradient>
+
+          <linearGradient id="cmd-bezel-idle" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#334155" />
+            <stop offset="55%" stopColor="#1e293b" />
+            <stop offset="100%" stopColor="#283548" />
+          </linearGradient>
+
+          <linearGradient id="cmd-bezel-upper" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#263244" />
+            <stop offset="100%" stopColor="#111827" />
+          </linearGradient>
+
+          <linearGradient id="cmd-bezel-orange" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#fb923c" />
+            <stop offset="55%" stopColor="#ea580c" />
+            <stop offset="100%" stopColor="#c2410c" />
+          </linearGradient>
+
+          <linearGradient id="cmd-bezel-cyan" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#22d3ee" />
+            <stop offset="55%" stopColor="#0891b2" />
+            <stop offset="100%" stopColor="#0e7490" />
+          </linearGradient>
+
+          <linearGradient id="cmd-bezel-amber" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#fbbf24" />
+            <stop offset="100%" stopColor="#d97706" />
+          </linearGradient>
+
+          <radialGradient id="cmd-dial-face" cx="50%" cy="42%" r="60%">
+            <stop offset="0%" stopColor="#18202c" />
+            <stop offset="70%" stopColor="#0b0f17" />
+            <stop offset="100%" stopColor="#05070b" />
+          </radialGradient>
+
+          <radialGradient id="cmd-brass-hub" cx="36%" cy="32%" r="68%">
+            <stop offset="0%" stopColor="#fff5c8" />
+            <stop offset="45%" stopColor="#e6c05e" />
+            <stop offset="100%" stopColor="#7c5b17" />
+          </radialGradient>
+
+          <linearGradient id="cmd-glass-sheen" x1="15%" y1="5%" x2="72%" y2="68%">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.16" />
+            <stop offset="45%" stopColor="#ffffff" stopOpacity="0.03" />
+            <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+          </linearGradient>
+
+          <filter id="cmd-drop-shadow" x="-18%" y="-18%" width="136%" height="136%">
+            <feDropShadow dx="0" dy="14" stdDeviation="14" floodColor="#020617" floodOpacity="0.9" />
+          </filter>
+        </defs>
+
+        {/* 1. Prominent Outer Machined Metallic Housing Ring */}
+        <circle
+          cx={BCX}
+          cy={BCY}
+          r={314}
+          fill="#090e18"
+          stroke="url(#cmd-outer-chassis)"
+          strokeWidth="9"
+          filter="url(#cmd-drop-shadow)"
+        />
+        {/* Crisp outer contrast hairline so lower bevel pops off dark satellite imagery */}
+        <circle
+          cx={BCX}
+          cy={BCY}
+          r={318}
+          fill="none"
+          stroke="#cbd5e1"
+          strokeOpacity="0.32"
+          strokeWidth="2.5"
+        />
+
+        {/* 2. Upper Machined Bezel Collar (blends seamlessly into the top info bar) */}
+        <path
+          d={geom.upperBezelPath}
+          fill="url(#cmd-bezel-upper)"
+          stroke="#020617"
+          strokeWidth="5"
+          strokeLinejoin="round"
+        />
+        <g stroke="#64748b" strokeOpacity="0.35" strokeWidth="4" strokeLinecap="round">
+          {geom.upperNotches.map((n) => (
+            <line key={n.key} x1={n.x1} y1={n.y1} x2={n.x2} y2={n.y2} />
+          ))}
+        </g>
+
+        {/* 3A. LEFT-LOWER CURVED BEVEL BUTTON: HEAT MAP */}
+        <g
+          role="button"
+          tabIndex={0}
+          aria-label={heatActive ? 'Turn off Catch GPS Heat Map' : 'Turn on Catch GPS Heat Map and open settings'}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleHeat();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              onToggleHeat();
+            }
+          }}
+          className="cursor-pointer group/heat"
+        >
+          <title>{heatActive ? 'Heat Map ON — Tap to turn off' : 'Heat Map OFF — Tap to turn on & open settings'}</title>
+          <path
+            d={geom.heatBezelPath}
+            fill={heatActive ? 'url(#cmd-bezel-orange)' : 'url(#cmd-bezel-idle)'}
+            stroke="#020617"
+            strokeWidth="5"
+            strokeLinejoin="round"
+            className="transition-opacity duration-150 group-hover/heat:opacity-90"
+          />
+          {/* Bright chamfered lower rim highlight */}
+          <path
+            d={geom.heatRimPath}
+            fill={heatActive ? '#fed7aa' : '#94a3b8'}
+            fillOpacity={heatActive ? 0.75 : 0.42}
+            pointerEvents="none"
+          />
+          {/* Upright Flame Graphic Icon */}
+          <g
+            transform={`translate(${(geom.heatPos.x - 24).toFixed(1)}, ${(geom.heatPos.y - 24).toFixed(1)}) scale(2)`}
+            fill={heatActive ? '#ffffff' : 'none'}
+            stroke={heatActive ? '#ffffff' : '#fb923c'}
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            pointerEvents="none"
+          >
+            <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z" />
+          </g>
+        </g>
+
+        {/* 3B. BOTTOM-CENTER CURVED BEVEL BUTTON: MAP PIN FILTERS */}
+        <g
+          role="button"
+          tabIndex={0}
+          aria-label={`Map Pin Filters${activeFiltersCount > 0 ? ` (${activeFiltersCount} active)` : ''}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleFilters();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              onToggleFilters();
+            }
+          }}
+          className="cursor-pointer group/filter"
+        >
+          <title>Map Pin Filters{activeFiltersCount > 0 ? ` (${activeFiltersCount} active)` : ''}</title>
+          <path
+            d={geom.filterBezelPath}
+            fill={isFilterHighlighted ? 'url(#cmd-bezel-orange)' : 'url(#cmd-bezel-idle)'}
+            stroke="#020617"
+            strokeWidth="5"
+            strokeLinejoin="round"
+            className="transition-opacity duration-150 group-hover/filter:opacity-90"
+          />
+          {/* Bright chamfered bottom rim highlight */}
+          <path
+            d={geom.filterRimPath}
+            fill={isFilterHighlighted ? '#fed7aa' : '#94a3b8'}
+            fillOpacity={isFilterHighlighted ? 0.75 : 0.45}
+            pointerEvents="none"
+          />
+          {/* Upright Filter Funnel Graphic Icon */}
+          <g
+            transform={`translate(${(geom.filterPos.x - 23).toFixed(1)}, ${(geom.filterPos.y - 22).toFixed(1)}) scale(1.9)`}
+            fill={isFilterHighlighted ? '#ffffff' : 'none'}
+            fillOpacity={isFilterHighlighted ? 0.25 : 0}
+            stroke={isFilterHighlighted ? '#ffffff' : '#e2e8f0'}
+            strokeWidth="2.3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            pointerEvents="none"
+          >
+            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+          </g>
+          {/* Active Filter Count Badge */}
+          {activeFiltersCount > 0 && (
+            <g pointerEvents="none">
+              <circle cx={geom.filterPos.x + 26} cy={geom.filterPos.y - 14} r={16} fill="#020617" stroke="#fed7aa" strokeWidth="3" />
+              <text
+                x={geom.filterPos.x + 26}
+                y={geom.filterPos.y - 13}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fill="#ffffff"
+                fontSize="21"
+                fontWeight="900"
+                fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+              >
+                {activeFiltersCount}
+              </text>
+            </g>
+          )}
+        </g>
+
+        {/* 3C. RIGHT-LOWER CURVED BEVEL BUTTON: 50-MILE OFFLINE MAP */}
+        <g
+          role="button"
+          tabIndex={0}
+          aria-label={
+            isBanking
+              ? `Banking 50-mile offline map ${bankingPercent}%`
+              : offlineReady
+              ? '50-Mile offline map banked and ready'
+              : 'Bank 50-mile offline map'
+          }
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleOffline();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              onToggleOffline();
+            }
+          }}
+          className="cursor-pointer group/offline"
+        >
+          <title>
+            {isBanking
+              ? `Banking 50-Mile Offline Map (${bankingPercent}%)`
+              : offlineReady
+              ? '50-Mile Offline Map Ready — Tap for details'
+              : 'Bank 50-Mile Offline Satellite Map'}
+          </title>
+          <path
+            d={geom.offlineBezelPath}
+            fill={
+              isBanking
+                ? 'url(#cmd-bezel-amber)'
+                : isOfflineCyan
+                ? 'url(#cmd-bezel-cyan)'
+                : 'url(#cmd-bezel-idle)'
+            }
+            stroke="#020617"
+            strokeWidth="5"
+            strokeLinejoin="round"
+            className={`transition-opacity duration-150 group-hover/offline:opacity-90 ${isBanking ? 'animate-pulse' : ''}`}
+          />
+          {/* Bright chamfered right-lower rim highlight */}
+          <path
+            d={geom.offlineRimPath}
+            fill={isBanking ? '#fef08a' : isOfflineCyan ? '#a5f3fc' : '#94a3b8'}
+            fillOpacity={isBanking || isOfflineCyan ? 0.78 : 0.42}
+            pointerEvents="none"
+          />
+          {/* Satellite Dish Icon or Live Banking Percentage */}
+          {isBanking ? (
+            <text
+              x={geom.offlinePos.x}
+              y={geom.offlinePos.y + 2}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fill="#020617"
+              fontSize="28"
+              fontWeight="900"
+              fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+              pointerEvents="none"
+            >
+              {bankingPercent}%
+            </text>
+          ) : (
+            <g
+              transform={`translate(${(geom.offlinePos.x - 23).toFixed(1)}, ${(geom.offlinePos.y - 23).toFixed(1)}) scale(1.9)`}
+              fill="none"
+              stroke={isOfflineCyan ? '#ffffff' : '#38bdf8'}
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              pointerEvents="none"
+            >
+              <path d="M13 7 9 3 5 7l4 4" />
+              <path d="m17 11 4 4-4 4-4-4" />
+              <path d="m8 12 4 4 6-6-4-4Z" />
+              <path d="m16 8 3-3" />
+              <path d="M9 21a6 6 0 0 0-6-6" />
+            </g>
+          )}
+        </g>
+
+        {/* 4. INNER CLICKABLE FISHING BAROMETER DIAL (Tap center to open Full Barometer Guide) */}
+        <g
+          role="button"
+          tabIndex={0}
+          aria-label={`Barometric pressure ${pressureInHg.toFixed(2)} inHg, ${verdict.level}. Tap for full Barometer Guide.`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenPressureGuide();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              onOpenPressureGuide();
+            }
+          }}
+          className="cursor-pointer group/dial"
+        >
+          <title>{`${pressureInHg.toFixed(2)} inHg (${trend}) — ${verdict.summary}. Tap to open Barometer Guide.`}</title>
+
+          {/* Machined Inner Separator Collar */}
+          <circle
+            cx={BCX}
+            cy={BCY}
+            r={212}
+            fill="#070b12"
+            stroke="#475569"
+            strokeWidth="5"
+          />
+
+          {/* Live Condition Accent Ring */}
+          <circle
+            cx={BCX}
+            cy={BCY}
+            r={202}
+            fill="#0a0e16"
+            stroke={verdict.accentHex}
+            strokeOpacity="0.82"
+            strokeWidth="7"
+          />
+
+          {/* Deep Dark Dial Face */}
+          <circle cx={BCX} cy={BCY} r={192} fill="url(#cmd-dial-face)" />
+
+          {/* High-Visibility Fishing Condition Arc */}
+          <g stroke="#080c12" strokeWidth="5" strokeLinejoin="round">
+            <path d={geom.leftToughPath} fill="#f43f5e" fillOpacity="0.9" />
+            <path d={geom.leftFairPath} fill="#f59e0b" fillOpacity="0.94" />
+            <path d={geom.centerGoodPath} fill="#10b981" fillOpacity="0.96" />
+            <path d={geom.rightFairPath} fill="#f59e0b" fillOpacity="0.94" />
+            <path d={geom.rightToughPath} fill="#f43f5e" fillOpacity="0.9" />
+          </g>
+
+          {/* Crisp Major Scale Ticks */}
+          <g stroke="#05070b" strokeLinecap="round">
+            {geom.ticks.map((t) => (
+              <line
+                key={t.key}
+                x1={t.x1}
+                y1={t.y1}
+                x2={t.x2}
+                y2={t.y2}
+                strokeWidth={t.major ? 10 : 5.5}
+              />
+            ))}
+          </g>
+
+          {/* Crisp 29 / 30 / 31 Scale Numerals */}
+          <g
+            fill="#e2e8f0"
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontFamily="ui-sans-serif, system-ui, -apple-system, sans-serif"
+            fontSize="32"
+            fontWeight="900"
+          >
+            <text x={BCX - 92} y={BCY + 8}>29</text>
+            <text x={BCX} y={BCY - 94}>30</text>
+            <text x={BCX + 92} y={BCY + 8}>31</text>
+          </g>
+
+          {/* Bold Verdict + Live Numeric Readout */}
+          <g textAnchor="middle" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">
+            <text
+              x={BCX}
+              y={BCY + 98}
+              fill={verdict.accentHex}
+              fontSize="62"
+              fontWeight="900"
+              letterSpacing="1"
+            >
+              {verdict.level}
+            </text>
+            <text
+              x={BCX}
+              y={BCY + 148}
+              fill="#cbd5e1"
+              fontSize="40"
+              fontWeight="800"
+            >
+              {pressureInHg.toFixed(2)}
+            </text>
+          </g>
+
+          {/* Gold 3h / Launch Reference Needle */}
+          <g
+            style={{
+              transform: `rotate(${goldAngle}deg)`,
+              transformOrigin: `${BCX}px ${BCY}px`,
+              transition: 'transform 650ms cubic-bezier(0.16, 1, 0.3, 1)',
+            }}
+          >
+            <polygon
+              points={`${BCX - 9},${BCY} ${BCX + 9},${BCY} ${BCX + 4},${BCY - 164} ${BCX - 4},${BCY - 164}`}
+              fill="#f5d273"
+              stroke="#6b4e12"
+              strokeWidth="3"
+            />
+          </g>
+
+          {/* Bright Red Live Pressure Needle */}
+          <g
+            style={{
+              transform: `rotate(${redAngle}deg)`,
+              transformOrigin: `${BCX}px ${BCY}px`,
+              transition: 'transform 650ms cubic-bezier(0.16, 1, 0.3, 1)',
+            }}
+          >
+            <polygon
+              points={`${BCX - 11},${BCY} ${BCX + 11},${BCY} ${BCX + 5},${BCY - 180} ${BCX - 5},${BCY - 180}`}
+              fill="#ff4733"
+              stroke="#7f1208"
+              strokeWidth="3"
+            />
+            <polygon
+              points={`${BCX - 10},${BCY} ${BCX + 10},${BCY} ${BCX + 15},${BCY + 56} ${BCX - 15},${BCY + 56}`}
+              fill="#dc2626"
+            />
+          </g>
+
+          {/* Machined Brass Center Hub */}
+          <circle cx={BCX} cy={BCY} r={32} fill="url(#cmd-brass-hub)" stroke="#4f370c" strokeWidth="5" />
+          <circle cx={BCX - 8} cy={BCY - 8} r={7.5} fill="#ffffff" fillOpacity="0.4" />
+
+          {/* Curved Glass Lens Sheen */}
+          <path
+            d={`M ${BCX - 162} ${BCY - 70} A 184 184 0 0 1 ${BCX + 145} ${BCY - 115} A 210 150 0 0 0 ${BCX - 162} ${BCY - 70} Z`}
+            fill="url(#cmd-glass-sheen)"
+            pointerEvents="none"
+          />
+        </g>
       </svg>
     </div>
   );

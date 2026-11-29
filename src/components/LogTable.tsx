@@ -16,7 +16,6 @@ import {
   Trash2,
   AlertTriangle,
   Award,
-  Plus,
   Anchor,
   Sliders,
   Layers,
@@ -38,7 +37,6 @@ interface LogTableProps {
   onCenterOnMap: (lat: number, lon: number) => void;
   onDeleteCatch: (id: string) => void;
   onOpenTrophyCard?: (log: CatchLog) => void;
-  onLogAnother?: (log: CatchLog) => void;
 }
 
 interface DeckCarouselViewProps {
@@ -49,10 +47,87 @@ interface DeckCarouselViewProps {
   onClose: () => void;
 }
 
+interface SideDeckCardProps {
+  catchLog: CatchLog;
+  side: 'left' | 'right';
+  onClick: () => void;
+}
+
+const SideDeckCard: React.FC<SideDeckCardProps> = ({ catchLog, side, onClick }) => {
+  const [thumbUrl, setThumbUrl] = useState<string>(catchLog.photoUrl || '');
+
+  useEffect(() => {
+    let active = true;
+    setThumbUrl(catchLog.photoUrl || '');
+    if (catchLog.id && (catchLog.photoUrl || catchLog.photoBlobId)) {
+      resolvePhotoBlobUrl(catchLog.id).then((fresh) => {
+        if (active && fresh) setThumbUrl(fresh);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [catchLog.id, catchLog.photoUrl, catchLog.photoBlobId]);
+
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      title={`${side === 'left' ? 'Previous' : 'Next'}: ${catchLog.species}${catchLog.weightLbs ? ` (${catchLog.weightLbs} lbs)` : ''}`}
+      className="hidden lg:flex relative h-[76%] max-h-[540px] aspect-[2.5/3.5] shrink-0 rounded-2xl border border-amber-500/35 bg-slate-900/90 overflow-hidden flex-col text-left opacity-40 hover:opacity-75 transition-all duration-300 cursor-pointer group shadow-2xl"
+      style={{
+        transform: side === 'left' ? 'perspective(1100px) rotateY(16deg) scale(0.92)' : 'perspective(1100px) rotateY(-16deg) scale(0.92)',
+      }}
+    >
+      {/* Slim Header */}
+      <div className="px-3 py-1.5 bg-slate-900 border-b border-white/10 flex items-center justify-between shrink-0">
+        <span className="font-black text-[10px] tracking-tight text-slate-300">
+          LEDGE<span className="text-[#F97316]">r</span>
+        </span>
+        <span className="font-mono text-[9px] text-slate-500">
+          {new Date(catchLog.timestamp).getFullYear()}
+        </span>
+      </div>
+
+      {/* Photo Preview */}
+      <div className="relative flex-1 min-h-0 bg-slate-950 flex items-center justify-center overflow-hidden">
+        {thumbUrl ? (
+          <>
+            <img
+              src={thumbUrl}
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-full object-cover blur-md brightness-35 scale-125 pointer-events-none"
+            />
+            <img
+              src={thumbUrl}
+              alt={catchLog.species}
+              className="relative z-10 max-w-full max-h-full object-contain"
+              referrerPolicy="no-referrer"
+            />
+          </>
+        ) : (
+          <Fish className="w-10 h-10 text-amber-500/30" />
+        )}
+        <div className="absolute inset-0 z-20 bg-slate-950/35 group-hover:bg-slate-950/10 transition-colors" />
+      </div>
+
+      {/* Compact Footer */}
+      <div className="px-3 py-2 bg-slate-950 border-t border-white/10 shrink-0">
+        <div className="font-bold text-xs text-slate-200 uppercase truncate">{catchLog.species}</div>
+        <div className="font-mono text-[10px] text-amber-400/90 font-bold">
+          {catchLog.weightLbs ? `${catchLog.weightLbs} LBS` : 'RECORD CATCH'}
+        </div>
+      </div>
+    </button>
+  );
+};
+
 const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
   catches,
-  onSelectCatch,
-  onCenterOnMap,
   onOpenTrophyCard,
   onClose,
 }) => {
@@ -60,40 +135,6 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
   const [isFlipped, setIsFlipped] = useState(false);
   const [photoUrl, setPhotoUrl] = useState<string>('');
   const [imageLoadError, setImageLoadError] = useState(false);
-
-  // Cinema Mode: HUD auto-hides after inactivity or toggles on backdrop tap
-  const [showHud, setShowHud] = useState(true);
-  const hideTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const resetHudTimer = useCallback(() => {
-    setShowHud(true);
-    if (hideTimeoutRef.current) {
-      clearTimeout(hideTimeoutRef.current);
-    }
-    hideTimeoutRef.current = setTimeout(() => {
-      setShowHud(false);
-    }, 3200);
-  }, []);
-
-  // Show HUD briefly upon open, then auto-hide
-  useEffect(() => {
-    resetHudTimer();
-    return () => {
-      if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
-    };
-  }, [resetHudTimer]);
-
-  const handleBackdropClick = (e: React.MouseEvent) => {
-    const target = e.target as HTMLElement;
-    if (target?.id === 'deck-showcase-theater-modal' || target?.id === 'deck-stage-wrapper') {
-      if (showHud) {
-        if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
-        setShowHud(false);
-      } else {
-        resetHudTimer();
-      }
-    }
-  };
 
   // Keep index within bounds if filters change
   useEffect(() => {
@@ -103,6 +144,10 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
   }, [catches.length, currentIndex]);
 
   const currentCatch = catches[currentIndex];
+  const prevIndex = catches.length > 1 ? (currentIndex - 1 + catches.length) % catches.length : -1;
+  const nextIndex = catches.length > 1 ? (currentIndex + 1) % catches.length : -1;
+  const prevCatch = catches.length >= 3 ? catches[prevIndex] : null;
+  const nextCatch = catches.length >= 2 ? catches[nextIndex] : null;
 
   // Resolve fresh photo URL from IndexedDB when card changes
   useEffect(() => {
@@ -141,27 +186,34 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
     setImageLoadError(true);
   };
 
+  const jumpToIndex = useCallback((idx: number) => {
+    if (idx < 0 || idx >= catches.length) return;
+    setIsFlipped(false);
+    setCurrentIndex(idx);
+    try {
+      if ('vibrate' in navigator) navigator.vibrate(10);
+    } catch {}
+  }, [catches.length]);
+
   const goToNext = useCallback(() => {
     if (catches.length <= 1) return;
     setIsFlipped(false);
     setCurrentIndex((prev) => (prev + 1) % catches.length);
-    resetHudTimer();
     try {
       if ('vibrate' in navigator) navigator.vibrate(12);
     } catch {}
-  }, [catches.length, resetHudTimer]);
+  }, [catches.length]);
 
   const goToPrev = useCallback(() => {
     if (catches.length <= 1) return;
     setIsFlipped(false);
     setCurrentIndex((prev) => (prev - 1 + catches.length) % catches.length);
-    resetHudTimer();
     try {
       if ('vibrate' in navigator) navigator.vibrate(12);
     } catch {}
-  }, [catches.length, resetHudTimer]);
+  }, [catches.length]);
 
-  // Touch swipe support across entire screen on mobile
+  // Touch swipe support across the deck stage on mobile
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef<number | null>(null);
 
@@ -185,7 +237,7 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
     touchStartYRef.current = null;
   };
 
-  // Android hardware back button and escape key handler
+  // Android hardware back button handler
   useEffect(() => {
     window.history.pushState({ isDeckFullscreen: true }, '');
     const handlePop = () => {
@@ -197,7 +249,7 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
     };
   }, [onClose]);
 
-  // Keyboard arrow listeners
+  // Keyboard arrow & flip listeners
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
@@ -208,6 +260,7 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
       } else if (e.key === 'ArrowLeft') {
         goToPrev();
       } else if (e.key === ' ' || e.key === 'f') {
+        e.preventDefault();
         setIsFlipped((prev) => !prev);
       }
     };
@@ -235,12 +288,14 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
   }
 
   const env = currentCatch.environmentalSnapshot || {};
-  const formattedDate = new Date(currentCatch.timestamp).toLocaleDateString('en-US', {
+  const catchDate = new Date(currentCatch.timestamp);
+  const catchYear = catchDate.getFullYear();
+  const formattedDate = catchDate.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
   });
-  const formattedTime = new Date(currentCatch.timestamp).toLocaleTimeString([], {
+  const formattedTime = catchDate.toLocaleTimeString([], {
     hour: '2-digit',
     minute: '2-digit',
   });
@@ -253,305 +308,386 @@ const DeckCarouselView: React.FC<DeckCarouselViewProps> = ({
   return (
     <div
       id="deck-showcase-theater-modal"
-      onClick={handleBackdropClick}
-      onMouseMove={resetHudTimer}
-      className="fixed inset-0 z-[2600] bg-slate-950 flex flex-col items-center justify-center p-1 sm:p-3 text-slate-100 select-none overflow-hidden animate-in fade-in duration-200"
+      className="fixed inset-0 z-[2600] bg-slate-950 flex flex-col justify-between text-slate-100 select-none overflow-hidden animate-in fade-in duration-200"
       role="dialog"
       aria-modal="true"
     >
-      {/* Floating Top-Left Card Studio Button - Auto-hides in Cinema Mode */}
-      {onOpenTrophyCard && (
-        <button
-          type="button"
-          onClick={() => onOpenTrophyCard(currentCatch)}
-          className={`absolute top-2.5 left-2.5 sm:top-4 sm:left-4 z-40 px-3 py-2 rounded-full bg-slate-900/85 hover:bg-slate-800 text-amber-400 hover:text-amber-300 border border-slate-700/60 shadow-2xl backdrop-blur-md font-mono text-xs font-bold transition-all duration-300 flex items-center gap-1.5 cursor-pointer active:scale-90 ${
-            showHud ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 -translate-y-2 pointer-events-none'
-          }`}
-          title="Open Card Studio"
-        >
-          <Award className="w-4 h-4 text-amber-400" />
-          <span className="hidden sm:inline">Card Studio</span>
-        </button>
-      )}
-
-      {/* Floating Top Exit Button - Auto-hides in Cinema Mode */}
-      <button
-        type="button"
-        id="exit-deck-theater-btn"
-        onClick={onClose}
-        className={`absolute top-2.5 right-2.5 sm:top-4 sm:right-4 z-40 p-2.5 rounded-full bg-slate-900/85 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/60 shadow-2xl backdrop-blur-md transition-all duration-300 cursor-pointer active:scale-90 ${
-          showHud ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 -translate-y-2 pointer-events-none'
-        }`}
-        title="Exit 3D Deck"
-      >
-        <X className="w-5 h-5 text-amber-400" />
-      </button>
-
-      {/* Floating Top Center Pill - Auto-hides in Cinema Mode */}
-      <div
-        className={`absolute top-2.5 sm:top-4 left-1/2 -translate-x-1/2 z-40 px-3.5 py-1.5 rounded-full bg-slate-900/85 border border-slate-700/60 backdrop-blur-md shadow-2xl flex items-center gap-2 font-mono text-xs pointer-events-none max-w-[70vw] sm:max-w-[50vw] transition-all duration-300 ${
-          showHud ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2'
-        }`}
-      >
-        <span className="text-amber-400 font-black">{currentIndex + 1} / {catches.length}</span>
-        <span className="text-slate-600">•</span>
-        <span className="text-white font-bold uppercase truncate">{currentCatch.species}</span>
-        {currentCatch.weightLbs && (
-          <>
-            <span className="text-slate-600">•</span>
-            <span className="text-amber-300 font-semibold">{currentCatch.weightLbs} LBS</span>
-          </>
+      {/* Subtle Ambient Photo Glow + Stage Spotlight */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        {photoUrl && !imageLoadError && (
+          <img
+            src={photoUrl}
+            alt=""
+            aria-hidden="true"
+            className="absolute inset-0 w-full h-full object-cover blur-3xl opacity-[0.16] scale-125 transition-opacity duration-500"
+          />
         )}
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 48%, rgba(245, 158, 11, 0.12) 0%, rgba(2, 6, 23, 0.72) 48%, rgba(2, 6, 23, 0.96) 100%)',
+          }}
+        />
       </div>
 
-      {/* Floating Left Advance Arrow - Auto-hides in Cinema Mode */}
-      {catches.length > 1 && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            goToPrev();
-            resetHudTimer();
-          }}
-          aria-label="Previous card"
-          className={`absolute left-1.5 sm:left-4 z-40 p-2.5 sm:p-3 rounded-full bg-slate-900/80 hover:bg-amber-500 hover:text-slate-950 text-amber-400 border border-amber-500/30 shadow-2xl transition-all duration-300 cursor-pointer backdrop-blur-md active:scale-90 -translate-y-1/2 top-1/2 ${
-            showHud ? 'opacity-100 translate-x-0 pointer-events-auto' : 'opacity-0 -translate-x-2 pointer-events-none'
-          }`}
-        >
-          <ChevronLeft className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5]" />
-        </button>
-      )}
+      {/* ================= ZONE 1: CLEAN TOP BAR (NEVER OVERLAPS CARD) ================= */}
+      <div className="relative z-30 flex items-center justify-between gap-2 px-3 sm:px-6 pt-3 pb-2 shrink-0">
+        {/* Left: Subtle Deck Title */}
+        <div className="flex items-center gap-2 min-w-[40px] sm:min-w-[140px]">
+          <span className="hidden sm:inline-flex items-center gap-1.5 font-mono text-xs font-bold tracking-wider text-slate-400">
+            <span className="font-sans font-black text-white">
+              LEDGE<span className="text-[#F97316]">r</span>
+            </span>
+            <span className="text-slate-600">/</span>
+            <span className="text-amber-400/90">3D DECK</span>
+          </span>
+        </div>
 
-      {/* Floating Right Advance Arrow - Auto-hides in Cinema Mode */}
-      {catches.length > 1 && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            goToNext();
-            resetHudTimer();
-          }}
-          aria-label="Next card"
-          className={`absolute right-1.5 sm:right-4 z-40 p-2.5 sm:p-3 rounded-full bg-slate-900/80 hover:bg-amber-500 hover:text-slate-950 text-amber-400 border border-amber-500/30 shadow-2xl transition-all duration-300 cursor-pointer backdrop-blur-md active:scale-90 -translate-y-1/2 top-1/2 ${
-            showHud ? 'opacity-100 translate-x-0 pointer-events-auto' : 'opacity-0 translate-x-2 pointer-events-none'
-          }`}
-        >
-          <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5]" />
-        </button>
-      )}
+        {/* Center: Active Card Status Pill */}
+        <div className="px-3.5 py-1.5 rounded-full bg-slate-900/85 border border-slate-700/70 backdrop-blur-md shadow-lg flex items-center gap-2 font-mono text-[11px] sm:text-xs max-w-[70vw] sm:max-w-[55vw]">
+          <span className="text-amber-400 font-black whitespace-nowrap">
+            {currentIndex + 1} / {catches.length}
+          </span>
+          <span className="text-slate-600">•</span>
+          <span className="text-white font-bold uppercase truncate">{currentCatch.species}</span>
+          {currentCatch.weightLbs && (
+            <>
+              <span className="text-slate-600 hidden xs:inline">•</span>
+              <span className="text-amber-300 font-semibold whitespace-nowrap hidden xs:inline">
+                {currentCatch.weightLbs} LBS
+              </span>
+            </>
+          )}
+        </div>
 
-      {/* Pure Full-Screen 3D Card Stage */}
-      <div
-        id="deck-stage-wrapper"
-        className="w-full h-full flex items-center justify-center p-1 sm:p-2 select-none"
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
-      >
-        {/* Fullscreen 3D Card: Maximum screen coverage */}
-        <div
-          className="relative h-[86dvh] sm:h-[88dvh] max-h-[820px] aspect-[2.5/3.5] w-auto max-w-[94vw] cursor-pointer select-none group shrink-0"
-          style={{ perspective: '1200px' }}
-          onClick={(e) => {
-            e.stopPropagation();
-            setIsFlipped(!isFlipped);
-          }}
-        >
-          <div
-            className="w-full h-full duration-500 transition-transform relative"
-            style={{
-              transformStyle: 'preserve-3d',
-              transform: isFlipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
-            }}
+        {/* Right: Exit Button */}
+        <div className="flex items-center justify-end min-w-[40px] sm:min-w-[140px]">
+          <button
+            type="button"
+            id="exit-deck-theater-btn"
+            onClick={onClose}
+            className="p-2 rounded-full bg-slate-900/85 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/70 shadow-lg backdrop-blur-md transition cursor-pointer active:scale-90"
+            title="Exit 3D Deck (Esc)"
           >
-            {/* ================= CARD FRONT ================= */}
-            <div
-              className="absolute inset-0 w-full h-full rounded-2xl p-2.5 sm:p-3.5 border-4 shadow-2xl flex flex-col justify-between overflow-hidden bg-slate-950 border-amber-500 bg-gradient-to-b from-slate-950 via-slate-900 to-amber-950/40 text-amber-400"
-              style={{
-                backfaceVisibility: 'hidden',
-                boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.9), inset 0 0 0 2px rgba(255, 255, 255, 0.1)',
-              }}
-            >
-              {/* Top Banner */}
-              <div className="bg-amber-600 text-white py-1.5 px-3 rounded-lg border border-amber-300 shadow flex items-center justify-center shrink-0">
-                <span className="font-black text-xs sm:text-sm font-mono tracking-wider">LEDGEr</span>
-              </div>
-
-              {/* Photo Area */}
-              <div className="relative flex-1 my-2 rounded-xl overflow-hidden border-2 border-amber-500/80 bg-slate-900 flex items-center justify-center group/photo min-h-0">
-                {photoUrl && !imageLoadError ? (
-                  <div className="relative w-full h-full flex items-center justify-center bg-slate-950 overflow-hidden">
-                    {/* Ambient blurred backdrop for letterbox framing */}
-                    <img
-                      src={photoUrl}
-                      alt=""
-                      aria-hidden="true"
-                      className="absolute inset-0 w-full h-full object-cover blur-md brightness-35 scale-125 pointer-events-none"
-                    />
-                    {/* Sharp distortion-free uncropped photo */}
-                    <img
-                      src={photoUrl}
-                      alt={currentCatch.species}
-                      onError={handleDeckImageError}
-                      className="relative z-10 max-w-full max-h-full object-contain shadow-2xl transition-all duration-200"
-                      referrerPolicy="no-referrer"
-                    />
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center justify-center text-center p-4">
-                    <Fish className="w-16 h-16 sm:w-20 sm:h-20 text-amber-500/40 mb-2 animate-pulse" />
-                    <span className="font-mono text-xs sm:text-sm font-bold text-amber-300">TACTICAL CATCH RECORD</span>
-                    <span className="text-[10px] text-slate-400 mt-1">Tap card to see tactical river telemetry</span>
-                  </div>
-                )}
-
-                {/* Hover overlay hint */}
-                <div className="absolute inset-0 z-10 bg-black/40 opacity-0 group-hover/photo:opacity-100 transition flex items-center justify-center text-white text-xs sm:text-sm font-mono font-bold">
-                  Tap to flip card ↷
-                </div>
-              </div>
-
-              {/* Bottom Nameplate */}
-              <div className="bg-slate-900/95 border-2 border-amber-500/80 rounded-xl p-2.5 sm:p-3 shadow-lg text-center font-mono shrink-0">
-                <div className="font-black text-sm sm:text-lg text-white tracking-wide uppercase font-sans">
-                  {currentCatch.species}
-                </div>
-                <div className="text-amber-400 font-black text-xs sm:text-base tracking-wider my-0.5">
-                  {currentCatch.weightLbs ? `${currentCatch.weightLbs} LBS` : 'RECORD CATCH'}
-                  {currentCatch.lengthInches ? ` • ${currentCatch.lengthInches}"` : ''}
-                </div>
-                <div className="text-[10px] sm:text-xs text-slate-300 truncate">
-                  {currentCatch.baitRig || currentCatch.presentation} • {formattedDate}
-                </div>
-              </div>
-            </div>
-
-            {/* ================= CARD BACK ================= */}
-            <div
-              className="absolute inset-0 w-full h-full rounded-2xl p-2.5 sm:p-3.5 border-4 shadow-2xl flex flex-col justify-between overflow-hidden bg-slate-950 border-amber-500 bg-gradient-to-b from-slate-950 via-slate-900 to-amber-950/40 text-amber-400"
-              style={{
-                backfaceVisibility: 'hidden',
-                transform: 'rotateY(180deg)',
-                boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.9), inset 0 0 0 2px rgba(255, 255, 255, 0.1)',
-              }}
-            >
-              {/* Back Header */}
-              <div className="bg-amber-600 text-white py-1.5 px-3 rounded-lg border border-amber-300 shadow flex items-center justify-between font-mono text-[10px] sm:text-xs shrink-0">
-                <span className="font-black">LOG {getCardNumber()}</span>
-                <span className="font-bold">2026 COLLECTION</span>
-              </div>
-
-              {/* Hero Specs Bar */}
-              <div className="my-1.5 sm:my-2 p-2 sm:p-2.5 rounded-lg bg-slate-900 border border-amber-500/50 flex items-center justify-between shrink-0">
-                <div>
-                  <span className="text-white font-extrabold text-xs sm:text-sm block uppercase font-sans">
-                    {currentCatch.species}
-                  </span>
-                  <span className="text-[9px] sm:text-[10px] text-amber-400 font-mono">
-                    {formattedDate} • {formattedTime} ({currentCatch.mode.toUpperCase()})
-                  </span>
-                </div>
-                <div className="text-right font-mono">
-                  <span className="text-xs sm:text-sm font-black text-amber-300 block">
-                    {currentCatch.weightLbs ? `${currentCatch.weightLbs} LBS` : 'RECORD'}
-                  </span>
-                  <span className="text-[9px] sm:text-[10px] text-slate-300">
-                    {currentCatch.lengthInches ? `${currentCatch.lengthInches} IN` : 'LENGTH N/A'}
-                  </span>
-                </div>
-              </div>
-
-              {/* Stats Grid */}
-              <div className="p-2 sm:p-2.5 rounded-lg bg-slate-900/90 border border-slate-700 text-[10px] sm:text-xs font-mono space-y-1 shrink-0">
-                <div className="flex justify-between border-b border-slate-800 pb-0.5">
-                  <span className="text-amber-400 font-bold">BAIT / RIG</span>
-                  <span className="text-white font-medium truncate max-w-[170px] sm:max-w-[200px]">{currentCatch.baitRig}</span>
-                </div>
-                <div className="flex justify-between border-b border-slate-800 pb-0.5">
-                  <span className="text-amber-400 font-bold">PRESENTATION</span>
-                  <span className="text-white font-medium truncate max-w-[170px] sm:max-w-[200px]">{currentCatch.presentation}</span>
-                </div>
-                <div className="flex justify-between border-b border-slate-800 pb-0.5">
-                  <span className="text-amber-400 font-bold">WATER DEPTH</span>
-                  <span className="text-white font-medium">{currentCatch.waterDepthFeet} FT ({currentCatch.bottomStructure})</span>
-                </div>
-                <div className="flex justify-between border-b border-slate-800 pb-0.5">
-                  <span className="text-amber-400 font-bold">CURRENT / CLARITY</span>
-                  <span className="text-white font-medium">{currentCatch.current} • {currentCatch.waterClarity}</span>
-                </div>
-                <div className="flex justify-between border-b border-slate-800 pb-0.5">
-                  <span className="text-amber-400 font-bold">STREAMFLOW</span>
-                  <span className="text-sky-400 font-medium">
-                    {env.usgsFlowCfs ? `${env.usgsFlowCfs.toLocaleString()} CFS` : 'Steady flow'}
-                  </span>
-                </div>
-                <div className="flex justify-between border-b border-slate-800 pb-0.5">
-                  <span className="text-amber-400 font-bold">SOLUNAR FEED</span>
-                  <span className="text-amber-300 font-medium">{env.moonPhaseName || 'Gibbous'} ({env.solunarRating || 'Major'})</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-amber-400 font-bold">BARO / TEMP</span>
-                  <span className="text-white font-medium">{env.pressureInHg ? `${env.pressureInHg.toFixed(2)} inHg` : '29.92 inHg'} • {env.airTempF ?? 75}°F</span>
-                </div>
-              </div>
-
-              {/* Notes */}
-              <div className="my-1.5 p-2 sm:p-2.5 rounded-lg bg-slate-900 border border-amber-500/50 flex-1 flex flex-col justify-center min-h-0">
-                <span className="text-[9px] sm:text-[10px] font-mono font-black text-amber-400 uppercase tracking-wider block mb-0.5">
-                  FIELD NOTES:
-                </span>
-                <p className="text-[11px] sm:text-xs font-serif italic text-slate-100 leading-snug line-clamp-3">
-                  "{currentCatch.notes || `Hooked on ${currentCatch.baitRig} along river ledge during active flow.`}"
-                </p>
-              </div>
-
-              {/* GPS coordinates */}
-              <div className="bg-slate-950 p-1.5 rounded-lg border border-slate-800 text-center font-mono text-[9px] sm:text-[10px] text-slate-400 shrink-0">
-                <span className="flex items-center justify-center gap-1 text-slate-300">
-                  <span className="text-emerald-400">📍</span>
-                  <span className="font-bold text-amber-300">HONEY-HOLE:</span>
-                  <span>{currentCatch.lat.toFixed(5)}°, {currentCatch.lon.toFixed(5)}°</span>
-                </span>
-              </div>
-            </div>
-
-          </div>
+            <X className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400" />
+          </button>
         </div>
       </div>
 
-      {/* Floating Bottom Action Pill - Auto-hides in Cinema Mode */}
+      {/* ================= ZONE 2: CENTER 3D COVERFLOW CARD STAGE ================= */}
       <div
-        className={`absolute bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 transition-all duration-300 ${
-          showHud ? 'opacity-100 translate-y-0 pointer-events-auto' : 'opacity-0 translate-y-2 pointer-events-none'
-        }`}
+        id="deck-stage-wrapper"
+        className="relative z-20 flex-1 min-h-0 w-full flex items-center justify-center px-11 sm:px-16 py-2 select-none"
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
       >
-        <button
-          type="button"
-          id="logbook-deck-flip-btn"
-          onClick={(e) => {
-            e.stopPropagation();
-            setIsFlipped(!isFlipped);
-            resetHudTimer();
-          }}
-          className="px-4 py-2 rounded-full bg-slate-900/90 hover:bg-amber-500 hover:text-slate-950 text-amber-400 border border-amber-500/40 shadow-2xl backdrop-blur-md font-mono text-xs font-bold transition flex items-center gap-1.5 cursor-pointer active:scale-95"
-        >
-          <RotateCw className="w-3.5 h-3.5" />
-          <span>Flip to {isFlipped ? 'Front' : 'Stats'}</span>
-        </button>
-
-        {onOpenTrophyCard && (
+        {/* Left Navigation Arrow */}
+        {catches.length > 1 && (
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onOpenTrophyCard(currentCatch);
+              goToPrev();
             }}
-            className="px-4 py-2 rounded-full bg-slate-900/90 hover:bg-slate-800 text-slate-200 hover:text-white border border-slate-700/70 shadow-2xl backdrop-blur-md font-mono text-xs font-bold transition flex items-center gap-1.5 cursor-pointer active:scale-95"
-            title="Open Card Studio"
+            aria-label="Previous card"
+            className="absolute left-1.5 sm:left-5 z-30 p-2 sm:p-3 rounded-full bg-slate-900/85 hover:bg-amber-500 hover:text-slate-950 text-amber-400 border border-amber-500/35 shadow-2xl transition cursor-pointer backdrop-blur-md active:scale-90"
           >
-            <Award className="w-3.5 h-3.5 text-amber-400" />
-            <span>Card Studio</span>
+            <ChevronLeft className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5]" />
           </button>
         )}
+
+        {/* Right Navigation Arrow */}
+        {catches.length > 1 && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              goToNext();
+            }}
+            aria-label="Next card"
+            className="absolute right-1.5 sm:right-5 z-30 p-2 sm:p-3 rounded-full bg-slate-900/85 hover:bg-amber-500 hover:text-slate-950 text-amber-400 border border-amber-500/35 shadow-2xl transition cursor-pointer backdrop-blur-md active:scale-90"
+          >
+            <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5]" />
+          </button>
+        )}
+
+        {/* Coverflow Trio: Previous Preview + Active 3D Card + Next Preview */}
+        <div className="w-full h-full flex items-center justify-center gap-6 xl:gap-10 min-h-0">
+          {prevCatch && (
+            <SideDeckCard catchLog={prevCatch} side="left" onClick={goToPrev} />
+          )}
+
+          {/* Active 3D Flippable Card (auto-fits between top bar and bottom dock) */}
+          <div
+            className="relative h-full max-h-[680px] aspect-[2.5/3.5] max-w-full cursor-pointer select-none group shrink-0"
+            style={{ perspective: '1400px' }}
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsFlipped(!isFlipped);
+            }}
+          >
+            <div
+              className="w-full h-full duration-500 transition-transform relative"
+              style={{
+                transformStyle: 'preserve-3d',
+                transform: isFlipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
+              }}
+            >
+              {/* ================= CARD FRONT (Clean Single-Frame Structure) ================= */}
+              <div
+                className="absolute inset-0 w-full h-full rounded-2xl border-2 border-amber-500/85 bg-slate-950 flex flex-col overflow-hidden"
+                style={{
+                  backfaceVisibility: 'hidden',
+                  boxShadow:
+                    '0 28px 60px -15px rgba(0, 0, 0, 0.92), 0 0 38px -10px rgba(245, 158, 11, 0.25), inset 0 0 0 1px rgba(255, 255, 255, 0.12)',
+                }}
+              >
+                {/* Slim Header Strip */}
+                <div className="px-3.5 py-2 bg-gradient-to-r from-slate-900 via-slate-900/95 to-slate-900 border-b border-amber-500/25 flex items-center justify-between shrink-0">
+                  <span className="font-sans font-black text-xs sm:text-sm tracking-tight text-white">
+                    LEDGE<span className="text-[#F97316]">r</span>
+                  </span>
+                  <span className="font-mono text-[10px] sm:text-[11px] font-bold tracking-wider text-amber-400/90">
+                    {getCardNumber()} • {catchYear}
+                  </span>
+                </div>
+
+                {/* Uncropped Photo Window (Preserves full photo dimensions) */}
+                <div className="relative flex-1 min-h-0 bg-slate-950 flex items-center justify-center overflow-hidden group/photo">
+                  {photoUrl && !imageLoadError ? (
+                    <div className="relative w-full h-full flex items-center justify-center bg-slate-950 overflow-hidden">
+                      {/* Ambient blurred backdrop for letterbox framing */}
+                      <img
+                        src={photoUrl}
+                        alt=""
+                        aria-hidden="true"
+                        className="absolute inset-0 w-full h-full object-cover blur-md brightness-35 scale-125 pointer-events-none"
+                      />
+                      {/* Sharp distortion-free uncropped photo */}
+                      <img
+                        src={photoUrl}
+                        alt={currentCatch.species}
+                        onError={handleDeckImageError}
+                        className="relative z-10 max-w-full max-h-full object-contain shadow-2xl transition-all duration-200"
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center justify-center text-center p-4">
+                      <Fish className="w-16 h-16 sm:w-20 sm:h-20 text-amber-500/35 mb-2 animate-pulse" />
+                      <span className="font-mono text-xs sm:text-sm font-bold text-amber-300">
+                        TACTICAL CATCH RECORD
+                      </span>
+                      <span className="text-[10px] text-slate-400 mt-1">
+                        Tap card to see tactical river telemetry
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Subtle hover hint */}
+                  <div className="absolute inset-0 z-10 bg-black/35 opacity-0 group-hover/photo:opacity-100 transition flex items-center justify-center text-white text-xs sm:text-sm font-mono font-bold">
+                    Tap to flip card ↷
+                  </div>
+                </div>
+
+                {/* Seamless Editorial Nameplate */}
+                <div className="px-3.5 py-2.5 sm:px-4 sm:py-3 bg-gradient-to-b from-slate-900 to-slate-950 border-t border-amber-500/25 shrink-0">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h2 className="font-sans font-black text-sm sm:text-lg text-white tracking-wide uppercase truncate">
+                      {currentCatch.species}
+                    </h2>
+                    <div className="font-mono font-black text-xs sm:text-base text-amber-400 whitespace-nowrap shrink-0">
+                      {currentCatch.weightLbs ? `${currentCatch.weightLbs} LBS` : 'RECORD'}
+                      {currentCatch.lengthInches ? (
+                        <span className="text-slate-400 font-bold text-[11px] sm:text-xs ml-1.5">
+                          {currentCatch.lengthInches}"
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[10px] sm:text-[11px] text-slate-400">
+                    <span className="truncate text-slate-300">
+                      {currentCatch.baitRig || currentCatch.presentation}
+                    </span>
+                    <span className="whitespace-nowrap shrink-0 text-slate-500">
+                      {formattedDate}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* ================= CARD BACK (Matching Single-Frame Telemetry) ================= */}
+              <div
+                className="absolute inset-0 w-full h-full rounded-2xl border-2 border-amber-500/85 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 flex flex-col justify-between overflow-hidden"
+                style={{
+                  backfaceVisibility: 'hidden',
+                  transform: 'rotateY(180deg)',
+                  boxShadow:
+                    '0 28px 60px -15px rgba(0, 0, 0, 0.92), 0 0 38px -10px rgba(245, 158, 11, 0.25), inset 0 0 0 1px rgba(255, 255, 255, 0.12)',
+                }}
+              >
+                {/* Matching Slim Header Strip */}
+                <div className="px-3.5 py-2 bg-slate-900 border-b border-amber-500/25 flex items-center justify-between font-mono text-[10px] sm:text-xs shrink-0">
+                  <span className="font-black text-amber-400">LOG {getCardNumber()}</span>
+                  <span className="font-bold text-slate-400">{catchYear} COLLECTION</span>
+                </div>
+
+                {/* Inner Body */}
+                <div className="flex-1 min-h-0 flex flex-col justify-between px-3.5 py-2.5 sm:px-4 sm:py-3 gap-2">
+                  {/* Hero Specs Row */}
+                  <div className="pb-2 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                    <div className="min-w-0">
+                      <span className="text-white font-black text-sm sm:text-base block uppercase font-sans truncate">
+                        {currentCatch.species}
+                      </span>
+                      <span className="text-[10px] text-amber-400/90 font-mono">
+                        {formattedDate} • {formattedTime} ({currentCatch.mode.toUpperCase()})
+                      </span>
+                    </div>
+                    <div className="text-right font-mono shrink-0">
+                      <span className="text-sm sm:text-base font-black text-amber-400 block leading-tight">
+                        {currentCatch.weightLbs ? `${currentCatch.weightLbs} LBS` : 'RECORD'}
+                      </span>
+                      <span className="text-[10px] text-slate-400">
+                        {currentCatch.lengthInches ? `${currentCatch.lengthInches} IN` : 'LENGTH N/A'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Clean Stats Table */}
+                  <div className="divide-y divide-slate-800/80 text-[10px] sm:text-xs font-mono shrink-0">
+                    <div className="flex justify-between py-1">
+                      <span className="text-slate-400 font-bold">BAIT / RIG</span>
+                      <span className="text-white font-semibold truncate max-w-[170px] sm:max-w-[205px]">
+                        {currentCatch.baitRig}
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1">
+                      <span className="text-slate-400 font-bold">PRESENTATION</span>
+                      <span className="text-white font-semibold truncate max-w-[170px] sm:max-w-[205px]">
+                        {currentCatch.presentation}
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1">
+                      <span className="text-slate-400 font-bold">WATER DEPTH</span>
+                      <span className="text-white font-semibold">
+                        {currentCatch.waterDepthFeet} FT ({currentCatch.bottomStructure})
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1">
+                      <span className="text-slate-400 font-bold">CURRENT / CLARITY</span>
+                      <span className="text-white font-semibold">
+                        {currentCatch.current} • {currentCatch.waterClarity}
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1">
+                      <span className="text-slate-400 font-bold">STREAMFLOW</span>
+                      <span className="text-sky-400 font-semibold">
+                        {env.usgsFlowCfs ? `${env.usgsFlowCfs.toLocaleString()} CFS` : 'Steady flow'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1">
+                      <span className="text-slate-400 font-bold">SOLUNAR FEED</span>
+                      <span className="text-amber-300 font-semibold">
+                        {env.moonPhaseName || 'Gibbous'} ({env.solunarRating || 'Major'})
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1">
+                      <span className="text-slate-400 font-bold">BARO / TEMP</span>
+                      <span className="text-white font-semibold">
+                        {env.pressureInHg ? `${env.pressureInHg.toFixed(2)} inHg` : '29.92 inHg'} •{' '}
+                        {env.airTempF ?? 75}°F
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Field Notes */}
+                  <div className="border-l-2 border-amber-500/70 pl-2.5 py-0.5 flex-1 flex flex-col justify-center min-h-0">
+                    <span className="text-[9px] sm:text-[10px] font-mono font-bold text-amber-400/90 uppercase tracking-wider block mb-0.5">
+                      Field Notes
+                    </span>
+                    <p className="text-[11px] sm:text-xs font-serif italic text-slate-200 leading-snug line-clamp-3">
+                      "{currentCatch.notes || `Hooked on ${currentCatch.baitRig} along river ledge during active flow.`}"
+                    </p>
+                  </div>
+                </div>
+
+                {/* Slim GPS Footer */}
+                <div className="px-3 py-2 bg-slate-900/80 border-t border-slate-800 text-center font-mono text-[9px] sm:text-[10px] text-slate-400 shrink-0">
+                  <span className="flex items-center justify-center gap-1.5 text-slate-300">
+                    <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
+                    <span className="font-bold text-amber-400/90">HONEY-HOLE:</span>
+                    <span>
+                      {currentCatch.lat.toFixed(5)}°, {currentCatch.lon.toFixed(5)}°
+                    </span>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {nextCatch && (
+            <SideDeckCard catchLog={nextCatch} side="right" onClick={goToNext} />
+          )}
+        </div>
+      </div>
+
+      {/* ================= ZONE 3: CLEAN BOTTOM DOCK (SCRUBBER + ACTIONS) ================= */}
+      <div className="relative z-30 flex flex-col items-center gap-2 px-3 pt-1.5 pb-3 sm:pb-4 shrink-0">
+        {/* Quick Jump Deck Scrubber */}
+        {catches.length > 1 && (
+          <div className="flex items-center justify-center gap-1.5 max-w-[92vw] sm:max-w-[540px] overflow-x-auto no-scrollbar py-1 px-2">
+            {catches.map((item, idx) => {
+              const isActive = idx === currentIndex;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => jumpToIndex(idx)}
+                  aria-label={`Jump to catch ${idx + 1}: ${item.species}`}
+                  title={`#${idx + 1} • ${item.species}${item.weightLbs ? ` (${item.weightLbs} lbs)` : ''}`}
+                  className={`h-2 rounded-full transition-all duration-200 cursor-pointer shrink-0 ${
+                    isActive
+                      ? 'w-6 bg-amber-400 shadow-[0_0_10px_rgba(245,158,11,0.75)]'
+                      : 'w-2 bg-slate-700 hover:bg-slate-400'
+                  }`}
+                />
+              );
+            })}
+          </div>
+        )}
+
+        {/* Primary Action Buttons (Single Card Studio Button) */}
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            id="logbook-deck-flip-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsFlipped(!isFlipped);
+            }}
+            className="px-4 py-2 rounded-full bg-slate-900/90 hover:bg-amber-500 hover:text-slate-950 text-amber-400 border border-amber-500/40 shadow-xl backdrop-blur-md font-mono text-xs font-bold transition flex items-center gap-1.5 cursor-pointer active:scale-95"
+          >
+            <RotateCw className="w-3.5 h-3.5" />
+            <span>Flip to {isFlipped ? 'Front' : 'Stats'}</span>
+          </button>
+
+          {onOpenTrophyCard && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenTrophyCard(currentCatch);
+              }}
+              className="px-4 py-2 rounded-full bg-slate-900/90 hover:bg-slate-800 text-slate-200 hover:text-white border border-slate-700/70 shadow-xl backdrop-blur-md font-mono text-xs font-bold transition flex items-center gap-1.5 cursor-pointer active:scale-95"
+              title="Open Card Studio"
+            >
+              <Award className="w-3.5 h-3.5 text-amber-400" />
+              <span>Card Studio</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -563,7 +699,6 @@ export const LogTable: React.FC<LogTableProps> = ({
   onCenterOnMap,
   onDeleteCatch,
   onOpenTrophyCard,
-  onLogAnother,
 }) => {
   // View mode layout: 'table' vs 'deck' (3D flippable carousel)
   const [viewLayout, setViewLayout] = useState<'table' | 'deck'>('table');
@@ -623,7 +758,7 @@ export const LogTable: React.FC<LogTableProps> = ({
   };
 
   return (
-    <div id="catch-log-history" className="max-w-6xl mx-auto p-3 sm:p-6 space-y-4 text-slate-100 font-sans pb-16">
+    <div id="catch-log-history" className="max-w-7xl mx-auto p-1 sm:p-2 space-y-4 text-slate-100 font-sans pb-16">
       
       {/* Header & Export Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl">
@@ -708,8 +843,8 @@ export const LogTable: React.FC<LogTableProps> = ({
 
         {/* Quick Sort & Platform Mode Filter */}
         <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
-          {/* Mobile Sort Controls */}
-          <div className="flex sm:hidden items-center gap-1">
+          {/* Mobile / Compact Sort Controls */}
+          <div className="flex md:hidden items-center gap-1">
             <span className="text-[10px] text-slate-400 uppercase font-bold">Sort:</span>
             <button
               type="button"
@@ -767,9 +902,9 @@ export const LogTable: React.FC<LogTableProps> = ({
       ) : (
         <>
           {/* ============================================================== */}
-          {/* MOBILE CARD FEED VIEW (Displayed on screens < sm)              */}
+          {/* MOBILE / COMPACT CARD FEED VIEW (Displayed on screens < md)    */}
           {/* ============================================================== */}
-          <div className="block sm:hidden space-y-3 font-mono">
+          <div className="block md:hidden space-y-3 font-mono">
         {sorted.length === 0 ? (
           <div className="p-8 text-center text-slate-400 text-xs bg-slate-900 rounded-2xl border border-slate-800">
             <Anchor className="w-8 h-8 mx-auto text-orange-500/50 mb-2" />
@@ -793,9 +928,6 @@ export const LogTable: React.FC<LogTableProps> = ({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <h3 className="font-extrabold text-white text-sm truncate">{log.species}</h3>
-                      <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-orange-500/20 text-orange-400 border border-orange-500/30">
-                        CATFISH
-                      </span>
                       <span className="text-[10px] text-slate-400 uppercase bg-slate-800 px-1.5 py-0.2 rounded font-bold">
                         {log.mode}
                       </span>
@@ -895,20 +1027,6 @@ export const LogTable: React.FC<LogTableProps> = ({
                         {log.notes || 'Tap to inspect spot'}
                       </span>
                       <div className="flex items-center gap-1.5 flex-wrap justify-end ml-auto">
-                        {onLogAnother && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onLogAnother(log);
-                            }}
-                            className="flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg text-xs font-bold transition shadow cursor-pointer font-mono active:scale-95 border bg-emerald-500/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border-emerald-500/40"
-                            title="Log another catch at this spot"
-                          >
-                            <Plus className="w-3.5 h-3.5 shrink-0" />
-                            <span>+ Spot</span>
-                          </button>
-                        )}
                         {onOpenTrophyCard && log.photoUrl && (
                           <button
                             type="button"
@@ -957,9 +1075,9 @@ export const LogTable: React.FC<LogTableProps> = ({
       </div>
 
       {/* ============================================================== */}
-      {/* DESKTOP TABLE VIEW (Displayed on screens >= sm)                */}
+      {/* DESKTOP TABLE VIEW (Displayed on screens >= md)                */}
       {/* ============================================================== */}
-      <div className="hidden sm:block bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl font-mono text-xs">
+      <div className="hidden md:block bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl font-mono text-xs">
         {sorted.length === 0 ? (
           <div className="p-8 text-center text-slate-400 text-xs">
             <Anchor className="w-8 h-8 mx-auto text-orange-500/50 mb-2" />
@@ -972,34 +1090,34 @@ export const LogTable: React.FC<LogTableProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-950/80 border-b border-slate-800 text-slate-400 text-[11px] uppercase tracking-wider select-none">
-                  <th className="p-3 cursor-pointer hover:text-white" onClick={() => toggleSort('date')}>
+                <tr className="bg-slate-950/80 border-b border-slate-800 text-slate-400 text-[11px] uppercase tracking-wider select-none whitespace-nowrap">
+                  <th className="px-2.5 py-3 cursor-pointer hover:text-white" onClick={() => toggleSort('date')}>
                     <div className="flex items-center gap-1">
-                      <span>Date / Time</span>
+                      <span>Date</span>
                       <ArrowUpDown className="w-3 h-3" />
                     </div>
                   </th>
 
-                  <th className="p-3">Species</th>
+                  <th className="px-2.5 py-3">Species</th>
 
-                  <th className="p-3 cursor-pointer hover:text-white" onClick={() => toggleSort('weight')}>
+                  <th className="px-2.5 py-3 cursor-pointer hover:text-white" onClick={() => toggleSort('weight')}>
                     <div className="flex items-center gap-1">
-                      <span>Weight &amp; Length</span>
+                      <span>Weight</span>
                       <ArrowUpDown className="w-3 h-3" />
                     </div>
                   </th>
 
-                  <th className="p-3">Bait Rig &amp; Presentation</th>
+                  <th className="px-2.5 py-3">Bait &amp; Rig</th>
 
-                  <th className="p-3 cursor-pointer hover:text-white" onClick={() => toggleSort('depth')}>
+                  <th className="px-2.5 py-3 cursor-pointer hover:text-white" onClick={() => toggleSort('depth')}>
                     <div className="flex items-center gap-1">
-                      <span>Depth &amp; Structure</span>
+                      <span>Depth</span>
                       <ArrowUpDown className="w-3 h-3" />
                     </div>
                   </th>
 
-                  <th className="p-3">Telemetry</th>
-                  <th className="p-3 text-right">Actions</th>
+                  <th className="hidden xl:table-cell px-2.5 py-3">Telemetry</th>
+                  <th className="px-2.5 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80">
@@ -1013,7 +1131,7 @@ export const LogTable: React.FC<LogTableProps> = ({
                       className="transition cursor-pointer group hover:bg-slate-800/60"
                     >
                       {/* Date / Time */}
-                      <td className="p-3 whitespace-nowrap">
+                      <td className="px-2.5 py-2.5 whitespace-nowrap">
                         <div className="font-bold text-slate-200">
                           {new Date(log.timestamp).toLocaleDateString()}
                         </div>
@@ -1022,16 +1140,14 @@ export const LogTable: React.FC<LogTableProps> = ({
                         </div>
                       </td>
 
-                      {/* Species & Status Tag */}
-                      <td className="p-3 whitespace-nowrap">
-                        <div className="flex items-center gap-2">
+                      {/* Species & Sync Tag */}
+                      <td className="px-2.5 py-2.5 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
                           <span className="font-bold text-sm text-white">
                             {log.species}
                           </span>
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-orange-500/20 text-orange-400 border border-orange-500/30">
-                            CATFISH
-                          </span>
                           <span
+                            title={log.isSynced ? 'Synced to cloud' : 'Saved locally (pending sync)'}
                             className={`text-[9px] px-1.5 py-0.2 rounded font-mono font-bold border ${
                               log.isSynced
                                 ? 'bg-emerald-950/60 text-emerald-400 border-emerald-700/40'
@@ -1044,7 +1160,7 @@ export const LogTable: React.FC<LogTableProps> = ({
                       </td>
 
                       {/* Column 3: Weight & Length */}
-                      <td className="p-3 whitespace-nowrap">
+                      <td className="px-2.5 py-2.5 whitespace-nowrap">
                         <div>
                           {log.weightLbs ? (
                             <span className="font-extrabold text-orange-400 text-sm">
@@ -1060,38 +1176,41 @@ export const LogTable: React.FC<LogTableProps> = ({
                       </td>
 
                       {/* Column 4: Bait Rig & Presentation */}
-                      <td className="p-3 whitespace-nowrap">
-                        <div>
-                          <span className="text-sky-300 font-semibold">{log.baitRig}</span>
-                          <span className="text-[10px] text-slate-500 block truncate max-w-xs">{log.presentation}</span>
+                      <td className="px-2.5 py-2.5 max-w-[170px] lg:max-w-[220px]">
+                        <div className="min-w-0">
+                          <span className="text-sky-300 font-semibold block truncate" title={log.baitRig}>
+                            {log.baitRig}
+                          </span>
+                          <span className="text-[10px] text-slate-500 block truncate" title={log.presentation}>
+                            {log.presentation}
+                          </span>
                         </div>
                       </td>
 
                       {/* Column 5: Depth & Structure */}
-                      <td className="p-3 whitespace-nowrap">
+                      <td className="px-2.5 py-2.5 whitespace-nowrap">
                         <span className="text-amber-400 font-bold">{log.waterDepthFeet} ft</span>
-                        <span className="text-[10px] text-slate-400 block">
+                        <span className="text-[10px] text-slate-400 block truncate max-w-[120px]">
                           {log.bottomStructure}
                         </span>
                       </td>
 
-                      {/* Column 6: Telemetry */}
-                      <td className="p-3 whitespace-nowrap text-[11px] text-slate-300">
-                        <div className="flex items-center gap-2">
+                      {/* Column 6: Telemetry (Shown on extra-wide screens; tap row anytime for full intel) */}
+                      <td className="hidden xl:table-cell px-2.5 py-2.5 whitespace-nowrap text-[11px] text-slate-300">
+                        <div>
                           <span>{env?.pressureInHg ? `${env.pressureInHg.toFixed(2)} inHg` : '29.95'}</span>
-                          <span>•</span>
+                          <span className="text-slate-600 mx-1">•</span>
                           <span>{env?.airTempF ?? 75}°F</span>
-                          {env?.usgsFlowCfs && (
-                            <>
-                              <span>•</span>
-                              <span className="text-blue-400">{env.usgsFlowCfs.toLocaleString()} CFS</span>
-                            </>
-                          )}
                         </div>
+                        {env?.usgsFlowCfs && (
+                          <div className="text-[10px] text-blue-400">
+                            {env.usgsFlowCfs.toLocaleString()} CFS
+                          </div>
+                        )}
                       </td>
 
                       {/* Column 7: Actions */}
-                      <td className="p-3 whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
+                      <td className="px-2.5 py-2.5 whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1.5">
                           {confirmDeleteId === log.id ? (
                             <div className="flex items-center gap-1 bg-rose-950/90 border border-rose-600/80 px-2 py-1 rounded-lg">
@@ -1116,21 +1235,6 @@ export const LogTable: React.FC<LogTableProps> = ({
                             </div>
                           ) : (
                             <>
-                              {onLogAnother && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onLogAnother(log);
-                                  }}
-                                  title="Log another fish at this spot"
-                                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition shadow-sm cursor-pointer border bg-emerald-500/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border-emerald-500/40"
-                                >
-                                  <Plus className="w-3.5 h-3.5" />
-                                  <span className="hidden sm:inline">+ Spot</span>
-                                </button>
-                              )}
-
                               {onOpenTrophyCard && log.photoUrl && (
                                 <button
                                   type="button"
@@ -1139,10 +1243,10 @@ export const LogTable: React.FC<LogTableProps> = ({
                                     onOpenTrophyCard(log);
                                   }}
                                   title="Open Baseball Trophy Card"
-                                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-500/40 text-xs font-mono font-bold transition shadow-sm cursor-pointer"
+                                  className="flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-500/40 text-xs font-mono font-bold transition shadow-sm cursor-pointer"
                                 >
                                   <Award className="w-3.5 h-3.5" />
-                                  <span className="hidden sm:inline">Card</span>
+                                  <span>Card</span>
                                 </button>
                               )}
 
@@ -1153,10 +1257,10 @@ export const LogTable: React.FC<LogTableProps> = ({
                                   onCenterOnMap(log.lat, log.lon);
                                 }}
                                 title="Fly to exact location on map"
-                                className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition shadow-sm cursor-pointer border bg-sky-500/20 hover:bg-sky-600 text-sky-300 hover:text-white border-sky-500/40"
+                                className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-mono font-bold transition shadow-sm cursor-pointer border bg-sky-500/20 hover:bg-sky-600 text-sky-300 hover:text-white border-sky-500/40"
                               >
                                 <Navigation className="w-3.5 h-3.5 fill-current" />
-                                <span className="hidden sm:inline">Map</span>
+                                <span>Map</span>
                               </button>
 
                               <button
@@ -1169,18 +1273,6 @@ export const LogTable: React.FC<LogTableProps> = ({
                                 className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-400 hover:text-white border border-slate-700 hover:border-rose-500 transition cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onSelectCatch(log);
-                                }}
-                                title="Inspect details"
-                                className="p-1.5 rounded-lg bg-slate-800 transition cursor-pointer hover:bg-orange-600 text-orange-400 hover:text-white"
-                              >
-                                <ChevronRight className="w-3.5 h-3.5" />
                               </button>
                             </>
                           )}

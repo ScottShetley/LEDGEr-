@@ -9,15 +9,13 @@ import {
   Plus,
   Smartphone,
 } from 'lucide-react';
-import { FishingMode, LiveGpsState } from '../types';
+import { LiveGpsState } from '../types';
 import { LogoGraphic } from './LogoGraphic';
 import { SyncStatusIndicator } from './SyncStatusIndicator';
 
 interface HeaderProps {
   activeView: 'map' | 'logs' | 'insights' | 'settings';
   onViewChange: (view: 'map' | 'logs' | 'insights' | 'settings') => void;
-  mode: FishingMode;
-  onModeChange: (mode: FishingMode) => void;
   gpsState: LiveGpsState;
   onRefreshGps: () => void;
   onLogCatchClick: () => void;
@@ -30,8 +28,6 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   activeView,
   onViewChange,
-  mode,
-  onModeChange,
   gpsState,
   onRefreshGps,
   onLogCatchClick,
@@ -115,39 +111,9 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Right Section: Mode Toggle + GPS Status + Log Catch + Settings */}
+        {/* Right Section: GPS Status + Drop Pin + Install + Sync + Log Catch */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 ml-auto">
           
-          {/* Global Platform Mode Pill Switch */}
-          <div className="flex bg-slate-800/90 rounded-full p-0.5 sm:p-1 border border-slate-700 shadow-inner">
-            <button
-              type="button"
-              id="mode-boat-btn"
-              onClick={() => onModeChange('boat')}
-              className={`px-2 sm:px-3 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-xs font-bold transition-all ${
-                mode === 'boat'
-                  ? 'bg-[#F97316] text-white shadow-md'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <span className="sm:hidden">🛥️</span>
-              <span className="hidden sm:inline">🛥️ BOAT</span>
-            </button>
-            <button
-              type="button"
-              id="mode-bank-btn"
-              onClick={() => onModeChange('bank')}
-              className={`px-2 sm:px-3 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-xs font-bold transition-all ${
-                mode === 'bank'
-                  ? 'bg-[#84CC16] text-slate-950 font-black shadow-md'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <span className="sm:hidden">🎣</span>
-              <span className="hidden sm:inline">🎣 BANK</span>
-            </button>
-          </div>
-
           {/* GPS Telemetry Pill */}
           <div
             onClick={onRefreshGps}
