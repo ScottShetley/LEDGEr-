@@ -193,6 +193,110 @@ app.use('/uploads', (_req, res) => {
   res.status(404).json({ success: false, error: 'Uploaded photo not found' });
 });
 
+// Load configured Firebase Storage bucket once for strict proxy allowlisting
+function getConfiguredStorageBucket(): string {
+  try {
+    const cfgPath = path.join(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+      if (typeof parsed?.storageBucket === 'string' && parsed.storageBucket.trim()) {
+        return parsed.storageBucket.trim();
+      }
+    }
+  } catch {
+    // fallback below
+  }
+  return 'irontrack-506516.firebasestorage.app';
+}
+
+const ALLOWED_STORAGE_BUCKET = getConfiguredStorageBucket();
+const MAX_PROXIED_PHOTO_BYTES = 10 * 1024 * 1024; // 10 MB safety cap
+
+// API Route: Same-origin proxy for Firebase Storage catch photos (enables offline IndexedDB caching
+// and distortion-free Baseball Card canvas export without browser CORS blocks)
+app.get('/api/proxy-photo', async (req, res) => {
+  const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+  if (!rawUrl || rawUrl.length > 2048) {
+    return res.status(400).json({ success: false, error: 'Invalid photo URL' });
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return res.status(400).json({ success: false, error: 'Malformed photo URL' });
+  }
+
+  // Strict allowlist validation to prevent open proxy / unintended outbound requests:
+  // Only HTTPS requests to firebasestorage.googleapis.com for catch photos in this project's bucket
+  const escapedBucket = ALLOWED_STORAGE_BUCKET.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const allowedPathRegex = new RegExp(
+    `^/v0/b/${escapedBucket}/o/users%2F[a-zA-Z0-9_-]+%2Fcatches%2F[a-zA-Z0-9_-]+\\.(?:jpg|jpeg|png|webp)$`,
+    'i'
+  );
+  const hasInvalidChars =
+    parsed.pathname.includes('..') ||
+    parsed.pathname.includes('\\') ||
+    rawUrl.toLowerCase().includes('%2e') ||
+    /[\r\n\0]/.test(rawUrl);
+
+  if (
+    parsed.protocol !== 'https:' ||
+    parsed.hostname !== 'firebasestorage.googleapis.com' ||
+    parsed.port !== '' ||
+    parsed.username !== '' ||
+    parsed.password !== '' ||
+    hasInvalidChars ||
+    !allowedPathRegex.test(parsed.pathname) ||
+    parsed.searchParams.get('alt') !== 'media' ||
+    !parsed.searchParams.get('token')
+  ) {
+    return res.status(403).json({ success: false, error: 'Photo URL not permitted' });
+  }
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+
+    const upstream = await fetch(parsed.toString(), {
+      method: 'GET',
+      redirect: 'error',
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timeout));
+
+    if (!upstream.ok) {
+      return res.status(upstream.status).json({
+        success: false,
+        error: `Upstream storage returned ${upstream.status}`,
+      });
+    }
+
+    const contentType = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    const allowedMimeTypes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif']);
+    if (!allowedMimeTypes.has(contentType)) {
+      return res.status(415).json({ success: false, error: 'Unsupported media type' });
+    }
+
+    const contentLengthHeader = upstream.headers.get('content-length');
+    if (contentLengthHeader && Number(contentLengthHeader) > MAX_PROXIED_PHOTO_BYTES) {
+      return res.status(413).json({ success: false, error: 'Photo exceeds size limit' });
+    }
+
+    const arrayBuffer = await upstream.arrayBuffer();
+    if (arrayBuffer.byteLength === 0 || arrayBuffer.byteLength > MAX_PROXIED_PHOTO_BYTES) {
+      return res.status(413).json({ success: false, error: 'Invalid photo payload size' });
+    }
+
+    res.set('Content-Type', contentType);
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'public, max-age=86400');
+    return res.send(Buffer.from(arrayBuffer));
+  } catch (err: any) {
+    const status = err?.name === 'AbortError' ? 504 : 502;
+    return res.status(status).json({ success: false, error: 'Could not retrieve catch photo' });
+  }
+});
+
 // API Route: Get individual catch photo backup by catch ID
 app.get('/api/photo-backup/:catchId', (req, res) => {
   try {

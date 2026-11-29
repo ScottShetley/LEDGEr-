@@ -6,6 +6,7 @@ import {
   getStoredPhotoFromIndexedDB,
   saveCatchToIndexedDB,
   saveAllCatchesToIndexedDB,
+  deleteCatchFromIndexedDB,
   cacheRemotePhotoToIndexedDB,
   hydrateCatchesWithStoredPhotos,
   purgePoisonedPhotosFromIndexedDB,
@@ -14,7 +15,7 @@ import {
 import {
   auth,
   uploadCatchToFirestore,
-  fetchCatchesFromFirestore,
+  fetchCatchesFromFirestoreWithMeta,
   subscribeToUserCatches,
   deleteCatchFromFirestore,
   uploadCatchPhotoToStorage,
@@ -66,9 +67,24 @@ class OfflineSyncService {
   };
   private firestoreUnsubscribe: (() => void) | null = null;
   private photoStorageBackend: 'firebase_storage' | 'firestore_inline' | 'unknown' = 'unknown';
+  private probedMissingStorageIds: Set<string> = new Set();
 
   public getPhotoStorageBackend(): 'firebase_storage' | 'firestore_inline' | 'unknown' {
     return this.photoStorageBackend;
+  }
+
+  private getUpdatedAtMs(catchLog: CatchLog): number {
+    if (typeof catchLog.updatedAt === 'number' && !isNaN(catchLog.updatedAt)) {
+      return catchLog.updatedAt;
+    }
+    if (typeof catchLog.updatedAt === 'string' && catchLog.updatedAt.trim()) {
+      const parsed = Date.parse(catchLog.updatedAt);
+      if (!isNaN(parsed)) return parsed;
+    }
+    if (typeof catchLog.syncedAt === 'number' && !isNaN(catchLog.syncedAt)) {
+      return catchLog.syncedAt;
+    }
+    return typeof catchLog.timestamp === 'number' ? catchLog.timestamp : 0;
   }
 
   constructor() {
@@ -104,6 +120,7 @@ class OfflineSyncService {
           this.firestoreUnsubscribe();
           this.firestoreUnsubscribe = null;
         }
+        this.probedMissingStorageIds.clear();
 
         if (user) {
           // If Firestore quota is exhausted, do not attempt cloud writes; keep app safely offline
@@ -120,9 +137,14 @@ class OfflineSyncService {
           // Attach real-time Firestore listener for live updates across devices
           this.firestoreUnsubscribe = subscribeToUserCatches(
             user.uid,
-            async (cloudCatches) => {
-              if (cloudCatches && cloudCatches.length > 0) {
-                await this.mergeCloudCatchesIntoLocal(cloudCatches);
+            async (cloudCatches, meta) => {
+              if (cloudCatches) {
+                const isAuthoritative = Boolean(
+                  !meta?.fromCache && this.isOnline && !isFirestoreQuotaExhausted()
+                );
+                await this.mergeCloudCatchesIntoLocal(cloudCatches, {
+                  pruneDeletedSynced: isAuthoritative,
+                });
               }
             },
             (err) => {
@@ -229,9 +251,16 @@ class OfflineSyncService {
   }
 
   /**
-   * Reconcile Cloud Firestore catches into local IndexedDB and React state
+   * Reconcile Cloud Firestore catches into local IndexedDB and React state.
+   * - Timestamp-safe: never lets an older cloud copy overwrite a newer local edit.
+   * - Delete-safe: when given an authoritative online cloud snapshot, prunes local catches
+   *   that were previously cloud-synced (isSynced === true) and deleted on another device,
+   *   while strictly protecting unsynced (isSynced === false) local/offline catches.
    */
-  public async mergeCloudCatchesIntoLocal(cloudCatches: CatchLog[]): Promise<CatchLog[]> {
+  public async mergeCloudCatchesIntoLocal(
+    cloudCatches: CatchLog[],
+    options?: { pruneDeletedSynced?: boolean }
+  ): Promise<CatchLog[]> {
     try {
       // First purge any poisoned app-logo fallback blobs from IndexedDB so real cloud URLs take effect
       const purgedCount = await purgePoisonedPhotosFromIndexedDB();
@@ -260,6 +289,11 @@ class OfflineSyncService {
           diagCounts.empty++;
         }
 
+        const hasPhotoEvidence = Boolean(
+          cloudCatch.photoBlobId ||
+            (typeof cloudCatch.photoSizeBytes === 'number' && cloudCatch.photoSizeBytes > 0)
+        );
+
         // If cloud catch contains a data:image base64 photo, cache its Blob in local IndexedDB
         if (photoUrlToUse.startsWith('data:image/')) {
           if (!hasValidLocalBlob) {
@@ -280,10 +314,15 @@ class OfflineSyncService {
           // Ephemeral /uploads/ or another device's blob: URL will not exist after container restart or on another origin
           if (!hasValidLocalBlob) {
             photoUrlToUse = '';
+            if (!this.probedMissingStorageIds.has(cloudCatch.id)) {
+              catchesToRecoverFromStorage.push(cloudCatch);
+            }
+          }
+        } else if (!photoUrlToUse && !hasValidLocalBlob && hasPhotoEvidence) {
+          // Only probe Cloud Storage when metadata shows a photo existed (never spam 404s for photo-less catches)
+          if (!this.probedMissingStorageIds.has(cloudCatch.id)) {
             catchesToRecoverFromStorage.push(cloudCatch);
           }
-        } else if (!photoUrlToUse && !hasValidLocalBlob) {
-          catchesToRecoverFromStorage.push(cloudCatch);
         }
 
         const isPermanentUrl = (url?: string) =>
@@ -291,12 +330,24 @@ class OfflineSyncService {
 
         const existing = localMap.get(cloudCatch.id);
         if (!existing) {
-          localMap.set(cloudCatch.id, { ...cloudCatch, photoUrl: photoUrlToUse, isSynced: true });
+          localMap.set(cloudCatch.id, {
+            ...cloudCatch,
+            photoUrl: photoUrlToUse,
+            isSynced: true,
+            syncedAt: Date.now(),
+          });
           hasNewData = true;
         } else {
           // If the local catch has pending unsynced changes (e.g. freshly replaced photo or unpushed edit),
           // do NOT let the stale cloud copy overwrite it!
           if (existing.isSynced === false) {
+            continue;
+          }
+
+          // Timestamp-safe merge: never let an older cloud copy overwrite a newer local edit
+          const localUpdatedMs = this.getUpdatedAtMs(existing);
+          const cloudUpdatedMs = this.getUpdatedAtMs(cloudCatch);
+          if (existing.updatedAt !== undefined && localUpdatedMs > cloudUpdatedMs + 1000) {
             continue;
           }
 
@@ -320,8 +371,33 @@ class OfflineSyncService {
             photoUrl: durablePhotoUrl,
             photoRotation: existing.photoRotation !== undefined ? existing.photoRotation : cloudCatch.photoRotation,
             isSynced: true,
+            syncedAt: existing.syncedAt ?? Date.now(),
           });
           hasNewData = true;
+        }
+      }
+
+      // Cross-device delete sync: prune previously synced local ghosts absent from an authoritative cloud snapshot.
+      // Unsynced local catches (isSynced === false) are NEVER pruned so offline river logs stay 100% protected.
+      if (options?.pruneDeletedSynced && this.isOnline && !isFirestoreQuotaExhausted()) {
+        const cloudIds = new Set(cloudCatches.map((c) => c.id));
+        const deletedIds: string[] = [];
+
+        for (const localCatch of localCatches) {
+          if (!cloudIds.has(localCatch.id) && localCatch.isSynced === true) {
+            localMap.delete(localCatch.id);
+            deletedIds.push(localCatch.id);
+          }
+        }
+
+        if (deletedIds.length > 0) {
+          for (const delId of deletedIds) {
+            await deleteCatchFromIndexedDB(delId).catch(() => {});
+          }
+          hasNewData = true;
+          console.info(
+            `[CloudSync] Pruned ${deletedIds.length} catch(es) deleted on another device.`
+          );
         }
       }
 
@@ -346,6 +422,8 @@ class OfflineSyncService {
             console.error('Error updating catches listeners:', e);
           }
         });
+
+        this.notifyStatus().catch(() => {});
 
         // In background, attempt to recover any missing or legacy /uploads/ photos from Firebase Cloud Storage
         if (this.currentUser && this.isOnline && catchesToRecoverFromStorage.length > 0) {
@@ -372,7 +450,8 @@ class OfflineSyncService {
 
   /**
    * Background recovery pass: checks Firebase Cloud Storage at users/{uid}/catches/{catchId}.jpg
-   * for catches whose Firestore photoUrl is missing or points to a wiped ephemeral /uploads/ path.
+   * once per session for catches whose Firestore photoUrl points to a wiped ephemeral /uploads/ path
+   * or whose metadata indicates a missing photo.
    */
   private async recoverMissingPhotosFromStorage(
     userId: string,
@@ -381,6 +460,9 @@ class OfflineSyncService {
     let recoveredAny = false;
 
     for (const c of candidates) {
+      if (this.probedMissingStorageIds.has(c.id)) continue;
+      this.probedMissingStorageIds.add(c.id);
+
       try {
         const storageUrl = await getCatchPhotoUrlFromStorage(userId, c.id);
         if (storageUrl) {
@@ -569,6 +651,7 @@ class OfflineSyncService {
             photoUrl: photoUrlForFirestore,
             isSynced: true,
             syncedAt: Date.now(),
+            updatedAt: catchLog.updatedAt || new Date().toISOString(),
           };
 
           // Upload catch document to Firestore under users/{userId}/catches/{catchId}
@@ -607,8 +690,10 @@ class OfflineSyncService {
         message: 'Synchronizing latest cloud catches to this device...',
       });
 
-      const cloudCatches = await fetchCatchesFromFirestore(userId);
-      const merged = await this.mergeCloudCatchesIntoLocal(cloudCatches);
+      const { catches: cloudCatches, authoritative } = await fetchCatchesFromFirestoreWithMeta(userId);
+      await this.mergeCloudCatchesIntoLocal(cloudCatches, {
+        pruneDeletedSynced: authoritative && this.isOnline && !isFirestoreQuotaExhausted(),
+      });
 
       this.lastSyncedAt = Date.now();
       this.isSyncing = false;
@@ -863,6 +948,7 @@ class OfflineSyncService {
     const preparedLog: CatchLog = {
       ...catchLog,
       isSynced: false,
+      updatedAt: catchLog.updatedAt || new Date().toISOString(),
     };
 
     // 1. Save immediately to IndexedDB (offline-first instant write)

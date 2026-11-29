@@ -38,6 +38,14 @@ import {
 } from '../utils/storage';
 import { HeatmapOverlay, HeatPoint } from '../utils/heatmapOverlay';
 
+export interface MapLocationPickerState {
+  mode: 'reposition_catch' | 'pick_for_new_catch';
+  catchId?: string;
+  label: string;
+  initialLat: number;
+  initialLon: number;
+}
+
 interface MapViewProps {
   catches: CatchLog[];
   selectedCatch: CatchLog | null;
@@ -52,6 +60,9 @@ interface MapViewProps {
   onClearFocusTarget?: () => void;
   isVisible?: boolean;
   isAnyModalOpen?: boolean;
+  locationPicker?: MapLocationPickerState | null;
+  onConfirmLocationPicker?: (coords: { lat: number; lon: number }) => void;
+  onCancelLocationPicker?: () => void;
 }
 
 interface ClusterGroup {
@@ -75,6 +86,9 @@ export const MapView: React.FC<MapViewProps> = ({
   onClearFocusTarget,
   isVisible = true,
   isAnyModalOpen = false,
+  locationPicker = null,
+  onConfirmLocationPicker,
+  onCancelLocationPicker,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -83,6 +97,7 @@ export const MapView: React.FC<MapViewProps> = ({
   const userAccuracyCircleRef = useRef<L.Circle | null>(null);
   const activeTileLayerRef = useRef<L.TileLayer | null>(null);
   const hasAutoCenteredGpsRef = useRef(false);
+  const mapClickHandlerRef = useRef<(e: L.LeafletMouseEvent) => void>(() => {});
 
   const [currentZoom, setCurrentZoom] = useState(13);
   const [mapType, setMapType] = useState<'satellite' | 'street' | 'dark' | 'topo' | 'esri'>('satellite');
@@ -446,10 +461,9 @@ export const MapView: React.FC<MapViewProps> = ({
       saveLastMapCamera(c.lat, c.lng, map.getZoom());
     });
 
-    // Tap/Click on map to drop pin or dismiss cluster disambiguation sheet
+    // Tap/Click on map: routed through ref so latest overlays & locationPicker state are respected
     map.on('click', (e: L.LeafletMouseEvent) => {
-      setActiveCluster(null);
-      onDropPin({ lat: e.latlng.lat, lon: e.latlng.lng });
+      mapClickHandlerRef.current(e);
     });
 
     // Handle container resizing smoothly
@@ -481,13 +495,70 @@ export const MapView: React.FC<MapViewProps> = ({
     };
   }, []);
 
+  // Keep map click handler synced with latest UI state (picker mode & active overlays)
+  useEffect(() => {
+    mapClickHandlerRef.current = (e: L.LeafletMouseEvent) => {
+      // In Move Pin / Pick Location mode, tapping anywhere smoothly centers the crosshair on that spot
+      if (locationPicker) {
+        const map = mapInstanceRef.current;
+        if (map) {
+          map.panTo([e.latlng.lat, e.latlng.lng], { animate: true, duration: 0.25 });
+          setCenterCoords({ lat: e.latlng.lat, lon: e.latlng.lng });
+        }
+        return;
+      }
+
+      // If any map menu/drawer/sheet is open, dismiss it instead of accidentally dropping a catch pin
+      if (activeCluster || showLayerMenu || showFilterDrawer || showHeatMapSettings || showOfflineMapCard) {
+        setActiveCluster(null);
+        setShowLayerMenu(false);
+        setShowFilterDrawer(false);
+        setShowHeatMapSettings(false);
+        setShowOfflineMapCard(false);
+        return;
+      }
+
+      onDropPin({ lat: e.latlng.lat, lon: e.latlng.lng });
+    };
+  }, [
+    locationPicker,
+    activeCluster,
+    showLayerMenu,
+    showFilterDrawer,
+    showHeatMapSettings,
+    showOfflineMapCard,
+    onDropPin,
+  ]);
+
+  // Center map cleanly when entering Move Pin / Pick Location mode
+  useEffect(() => {
+    if (!locationPicker) return;
+    const map = mapInstanceRef.current;
+    if (!map) return;
+
+    hasAutoCenteredGpsRef.current = true;
+    setActiveCluster(null);
+    setShowLayerMenu(false);
+    setShowFilterDrawer(false);
+    setShowHeatMapSettings(false);
+    setShowOfflineMapCard(false);
+
+    const targetZoom = Math.min(Math.max(map.getZoom(), 14), 16);
+    map.invalidateSize();
+    map.setView([locationPicker.initialLat, locationPicker.initialLon], targetZoom, {
+      animate: true,
+      duration: 0.3,
+    });
+    setCenterCoords({ lat: locationPicker.initialLat, lon: locationPicker.initialLon });
+  }, [locationPicker]);
+
   // Sync / Auto-Center Map when live GPS locks for the first time in this session
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
 
-    // If an explicit focus target was specified (e.g. from Logbook), lock auto-center flag
-    if (focusTarget) {
+    // If an explicit focus target or location picker is active, lock auto-center flag
+    if (focusTarget || locationPicker) {
       hasAutoCenteredGpsRef.current = true;
       return;
     }
@@ -698,6 +769,7 @@ export const MapView: React.FC<MapViewProps> = ({
 
         const marker = L.marker([group.lat, group.lon], { icon: clusterIcon });
         marker.on('click', (e) => {
+          if (locationPicker) return;
           L.DomEvent.stopPropagation(e);
           // If zoomed out, zoom in; else open mobile bottom disambiguation sheet
           if (map.getZoom() < 17) {
@@ -713,12 +785,13 @@ export const MapView: React.FC<MapViewProps> = ({
         const catchLog = group.catches[0];
         const color = getSpeciesColor(catchLog.species, catchLog.isBait);
         const isSelected = selectedCatch?.id === catchLog.id;
+        const isBeingMoved = locationPicker?.mode === 'reposition_catch' && locationPicker.catchId === catchLog.id;
         const weightDisplay = catchLog.weightLbs ? `${catchLog.weightLbs}lb` : '';
 
         const singleIcon = L.divIcon({
           className: 'tactical-single-marker',
           html: `
-            <div class="relative flex flex-col items-center cursor-pointer active:scale-95 transition-transform ${isSelected ? 'scale-125 z-50' : ''}">
+            <div class="relative flex flex-col items-center cursor-pointer active:scale-95 transition-transform ${isSelected ? 'scale-125 z-50' : ''} ${isBeingMoved ? 'opacity-45' : ''}">
               <div class="w-4 h-4 border-2 border-white rounded-full shadow-[0_0_10px_rgba(0,0,0,0.8)]" style="background-color: ${color};"></div>
               <span class="mt-0.5 text-[9px] font-bold text-white bg-slate-950/90 px-1.5 py-0.5 rounded shadow-lg border border-slate-700 whitespace-nowrap">
                 ${catchLog.species.split(' ')[0]} ${weightDisplay ? `(${weightDisplay})` : ''}
@@ -731,6 +804,7 @@ export const MapView: React.FC<MapViewProps> = ({
 
         const marker = L.marker([catchLog.lat, catchLog.lon], { icon: singleIcon });
         marker.on('click', (e) => {
+          if (locationPicker) return;
           L.DomEvent.stopPropagation(e);
           onSelectCatch(catchLog);
         });
@@ -754,7 +828,7 @@ export const MapView: React.FC<MapViewProps> = ({
         marker.addTo(markersLayer);
       }
     });
-  }, [clusters, selectedCatch, onSelectCatch, showHeatMap, showPinsOnHeat]);
+  }, [clusters, selectedCatch, onSelectCatch, showHeatMap, showPinsOnHeat, locationPicker]);
 
   // Center on Live GPS Handler
   const handleCenterGps = () => {
@@ -817,21 +891,52 @@ export const MapView: React.FC<MapViewProps> = ({
       {/* Map Leaflet Container - Absolute inset for 100% full bounds */}
       <div ref={mapContainerRef} className="absolute inset-0 w-full h-full z-0" />
 
-      {/* Target Reticle Overlay */}
-      {showCrosshairs && (
-        <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-[20]">
+      {/* Target Reticle Overlay (Normal Crosshairs OR Interactive Move Pin / Pick Location Mode) */}
+      {(showCrosshairs || locationPicker) && (
+        <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-[26]">
           <div className="relative flex items-center justify-center">
-            <div className="w-14 h-14 border-2 border-[#F97316] rounded-full animate-pulse shadow-[0_0_15px_rgba(249,115,22,0.6)]"></div>
-            <div className="absolute w-1 h-5 bg-[#F97316]"></div>
-            <div className="absolute h-1 w-5 bg-[#F97316]"></div>
-            <div className="absolute -top-7 text-[10px] font-mono font-bold bg-[#1E293B] text-[#F97316] px-2 py-0.5 rounded border border-[#F97316]/50 shadow-lg">
-              TARGET LOCK
+            <div
+              className={`w-16 h-16 border-2 rounded-full animate-pulse ${
+                locationPicker
+                  ? 'border-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.75)]'
+                  : 'border-[#F97316] shadow-[0_0_15px_rgba(249,115,22,0.6)]'
+              }`}
+            ></div>
+            <div className={`absolute w-1 h-6 ${locationPicker ? 'bg-emerald-400' : 'bg-[#F97316]'}`}></div>
+            <div className={`absolute h-1 w-6 ${locationPicker ? 'bg-emerald-400' : 'bg-[#F97316]'}`}></div>
+            <div
+              className={`absolute -top-8 text-[10px] font-mono font-bold bg-slate-950/95 px-2.5 py-0.5 rounded border shadow-lg whitespace-nowrap ${
+                locationPicker
+                  ? 'text-emerald-300 border-emerald-500/60'
+                  : 'text-[#F97316] border-[#F97316]/50'
+              }`}
+            >
+              {locationPicker
+                ? `${(centerCoords?.lat ?? locationPicker.initialLat).toFixed(5)}°, ${(centerCoords?.lon ?? locationPicker.initialLon).toFixed(5)}°`
+                : 'TARGET LOCK'}
             </div>
           </div>
         </div>
       )}
 
-      {/* Top Left: Quick Status Chips */}
+      {/* Interactive Move Pin / Pick Location Top Instruction Banner */}
+      {locationPicker && (
+        <div
+          id="map-location-picker-banner"
+          className="absolute top-3 left-1/2 -translate-x-1/2 z-[32] w-[calc(100vw-110px)] sm:w-auto max-w-md bg-slate-950/95 border-2 border-emerald-500/70 rounded-2xl px-3.5 py-2.5 shadow-2xl backdrop-blur-md pointer-events-auto text-center font-mono"
+        >
+          <div className="text-[11px] sm:text-xs font-black text-emerald-400 uppercase tracking-wider flex items-center justify-center gap-1.5">
+            <MapPin className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{locationPicker.label}</span>
+          </div>
+          <p className="text-[10px] sm:text-[11px] text-slate-300 font-sans mt-0.5">
+            Drag the map or tap any spot on the water to aim the crosshair, then confirm.
+          </p>
+        </div>
+      )}
+
+      {/* Top Left: Quick Status Chips (hidden while picking location to keep viewport unobstructed) */}
+      {!locationPicker && (
       <div className="absolute top-3 left-3 z-[25] flex flex-wrap items-center gap-1.5 sm:gap-2 max-w-[calc(100vw-120px)] pointer-events-auto">
         {/* Heat Map Quick Toggle & Settings */}
         <div className="flex items-center rounded-xl overflow-hidden shadow-xl border border-slate-700 bg-[#1E293B]/90 backdrop-blur transition shrink-0">
@@ -1151,6 +1256,7 @@ export const MapView: React.FC<MapViewProps> = ({
           )}
         </div>
       </div>
+      )}
 
 
       {/* Top Right: Zoom & Satellite Layer Menu */}
@@ -1514,8 +1620,43 @@ export const MapView: React.FC<MapViewProps> = ({
         </div>
       )}
 
-      {/* MOBILE THUMB ZONE: Floating Primary Action Dock (Only visible on map when no window, drawer, sheet, or modal is active) */}
-      {!isAnyModalOpen && !showOfflineMapCard && !showFilterDrawer && !activeCluster && !selectedCatch && (
+      {/* INTERACTIVE MOVE PIN / PICK LOCATION CONFIRMATION DOCK */}
+      {locationPicker && (
+        <div className="absolute bottom-6 sm:bottom-7 left-1/2 -translate-x-1/2 z-[32] pointer-events-auto flex items-center gap-2.5 max-w-[94vw] pb-[env(safe-area-inset-bottom)] animate-in fade-in duration-150">
+          <button
+            type="button"
+            id="map-location-picker-cancel-btn"
+            onClick={() => onCancelLocationPicker?.()}
+            className="flex items-center gap-1.5 px-4 py-2.5 sm:py-3 rounded-full bg-slate-900/95 hover:bg-slate-800 active:scale-95 text-slate-200 font-bold text-xs sm:text-sm font-mono shadow-xl border border-slate-600 backdrop-blur transition cursor-pointer whitespace-nowrap"
+          >
+            <X className="w-4 h-4 text-slate-400" />
+            <span>Cancel</span>
+          </button>
+
+          <button
+            type="button"
+            id="map-location-picker-confirm-btn"
+            onClick={() => {
+              const liveCenter = mapInstanceRef.current ? mapInstanceRef.current.getCenter() : null;
+              const finalLat = liveCenter ? liveCenter.lat : (centerCoords?.lat ?? locationPicker.initialLat);
+              const finalLon = liveCenter ? liveCenter.lng : (centerCoords?.lon ?? locationPicker.initialLon);
+              onConfirmLocationPicker?.({
+                lat: Number(finalLat.toFixed(6)),
+                lon: Number(finalLon.toFixed(6)),
+              });
+            }}
+            className="flex items-center gap-2 px-5 py-2.5 sm:py-3 rounded-full bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black text-xs sm:text-sm font-mono shadow-[0_8px_25px_rgba(16,185,129,0.55)] border-2 border-white/90 backdrop-blur transition cursor-pointer whitespace-nowrap"
+          >
+            <CheckCircle2 className="w-4 h-4 stroke-[2.5] shrink-0" />
+            <span>
+              {locationPicker.mode === 'reposition_catch' ? 'Save New Pin Spot' : 'Use This Spot'}
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* MOBILE THUMB ZONE: Floating Primary Action Dock (Only visible on map when no window, drawer, sheet, picker, or modal is active) */}
+      {!locationPicker && !isAnyModalOpen && !showOfflineMapCard && !showFilterDrawer && !activeCluster && !selectedCatch && (
         <div className="absolute bottom-6 sm:bottom-7 left-1/2 -translate-x-1/2 z-[25] pointer-events-auto flex items-center gap-2 max-w-[92vw] pb-[env(safe-area-inset-bottom)] animate-in fade-in duration-150">
           <button
             type="button"

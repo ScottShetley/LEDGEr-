@@ -181,8 +181,9 @@ export async function updateCatch(
   updates: Partial<CatchLog>,
   photoBlob?: Blob | null
 ): Promise<CatchLog[]> {
-  const sanitizedUpdates = {
+  const sanitizedUpdates: Partial<CatchLog> = {
     ...updates,
+    updatedAt: updates.updatedAt || new Date().toISOString(),
     ...(updates.baitRig && !updates.isBait
       ? { baitRig: normalizeBaitName(updates.baitRig) }
       : {}),

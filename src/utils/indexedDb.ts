@@ -853,6 +853,20 @@ export async function getDeviceStorageInfo(): Promise<DeviceStorageHealth> {
   };
 }
 
+const inFlightRemoteCacheUrls = new Map<string, Promise<string | null>>();
+const failedRemoteCacheUrls = new Set<string>();
+
+/**
+ * Resolve a same-origin proxy URL when fetching Firebase Cloud Storage photos
+ * via JS fetch() or <canvas> so browser CORS rules never block offline caching or exports.
+ */
+export function getSameOriginPhotoFetchUrl(remoteUrl: string): string {
+  if (remoteUrl.startsWith('https://firebasestorage.googleapis.com/')) {
+    return `/api/proxy-photo?url=${encodeURIComponent(remoteUrl)}`;
+  }
+  return remoteUrl;
+}
+
 /**
  * Download a remote Firebase Cloud Storage photo and cache its Blob in IndexedDB
  * so catches synced from another device stay viewable 100% offline on future trips.
@@ -863,49 +877,79 @@ export async function cacheRemotePhotoToIndexedDB(
 ): Promise<string | null> {
   if (!catchId || !remoteUrl || !remoteUrl.startsWith('http')) return null;
   if (typeof window === 'undefined' || !navigator.onLine) return null;
+  if (failedRemoteCacheUrls.has(remoteUrl)) return null;
 
-  try {
-    const existing = await getStoredPhotoFromIndexedDB(catchId);
-    if (
-      existing?.blob &&
-      existing.permanentUrl === remoteUrl &&
-      !(await isPoisonedPhotoBlob(existing.blob))
-    ) {
-      return URL.createObjectURL(existing.blob);
-    }
-
-    const res = await fetch(remoteUrl, { cache: 'no-store' });
-    if (!res.ok) return null;
-    if (res.url && res.url.includes('/icon-192.png')) return null;
-    const contentType = res.headers.get('content-type') || '';
-    if (contentType && !contentType.startsWith('image/')) return null;
-
-    const blob = await res.blob();
-    if (!blob || blob.size === 0) return null;
-    if (await isPoisonedPhotoBlob(blob)) return null;
-
-    const db = await getIndexedDB();
-    const photoId = `photo-${catchId}`;
-    const photoRecord: StoredPhotoRecord = {
-      id: photoId,
-      catchId,
-      blob,
-      mimeType: blob.type || 'image/jpeg',
-      sizeBytes: blob.size,
-      createdAt: Date.now(),
-      isSynced: true,
-      permanentUrl: remoteUrl,
-    };
-
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction([STORES.PHOTOS], 'readwrite');
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.objectStore(STORES.PHOTOS).put(photoRecord);
-    });
-
-    return URL.createObjectURL(blob);
-  } catch {
-    return null;
+  const existingInFlight = inFlightRemoteCacheUrls.get(remoteUrl);
+  if (existingInFlight) {
+    return existingInFlight;
   }
+
+  const run = (async (): Promise<string | null> => {
+    try {
+      const existing = await getStoredPhotoFromIndexedDB(catchId);
+      if (
+        existing?.blob &&
+        existing.permanentUrl === remoteUrl &&
+        !(await isPoisonedPhotoBlob(existing.blob))
+      ) {
+        return URL.createObjectURL(existing.blob);
+      }
+
+      const fetchUrl = getSameOriginPhotoFetchUrl(remoteUrl);
+      const res = await fetch(fetchUrl, { cache: 'no-store' });
+      if (!res.ok) {
+        failedRemoteCacheUrls.add(remoteUrl);
+        return null;
+      }
+      if (res.url && res.url.includes('/icon-192.png')) {
+        failedRemoteCacheUrls.add(remoteUrl);
+        return null;
+      }
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.startsWith('image/')) {
+        failedRemoteCacheUrls.add(remoteUrl);
+        return null;
+      }
+
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) {
+        failedRemoteCacheUrls.add(remoteUrl);
+        return null;
+      }
+      if (await isPoisonedPhotoBlob(blob)) {
+        failedRemoteCacheUrls.add(remoteUrl);
+        return null;
+      }
+
+      const db = await getIndexedDB();
+      const photoId = `photo-${catchId}`;
+      const photoRecord: StoredPhotoRecord = {
+        id: photoId,
+        catchId,
+        blob,
+        mimeType: blob.type || 'image/jpeg',
+        sizeBytes: blob.size,
+        createdAt: Date.now(),
+        isSynced: true,
+        permanentUrl: remoteUrl,
+      };
+
+      await new Promise<void>((resolve) => {
+        const tx = db.transaction([STORES.PHOTOS], 'readwrite');
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+        tx.objectStore(STORES.PHOTOS).put(photoRecord);
+      });
+
+      return URL.createObjectURL(blob);
+    } catch {
+      failedRemoteCacheUrls.add(remoteUrl);
+      return null;
+    } finally {
+      inFlightRemoteCacheUrls.delete(remoteUrl);
+    }
+  })();
+
+  inFlightRemoteCacheUrls.set(remoteUrl, run);
+  return run;
 }

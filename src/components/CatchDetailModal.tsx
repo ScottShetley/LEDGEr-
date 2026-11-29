@@ -37,6 +37,7 @@ import {
 import { getSafeCurrentPosition } from '../utils/geolocation';
 import { isBaitSpecies } from '../utils/storage';
 import { compressImageUnder500KB } from '../utils/imageCompressor';
+import { extractPhotoExif, PhotoExifData } from '../utils/exifExtractor';
 import { offlineSyncService } from '../services/offlineSyncService';
 
 interface CatchDetailModalProps {
@@ -45,6 +46,7 @@ interface CatchDetailModalProps {
   onDelete: (id: string) => void;
   onUpdate: (id: string, updates: Partial<CatchLog>, photoBlob?: Blob | null) => void;
   onCenterOnMap: (lat: number, lon: number) => void;
+  onRepositionOnMap?: (catchLog: CatchLog) => void;
   onOpenTrophyCard?: (catchLog: CatchLog) => void;
   onLogAnother?: (catchLog: CatchLog) => void;
 }
@@ -145,6 +147,7 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
   onDelete,
   onUpdate,
   onCenterOnMap,
+  onRepositionOnMap,
   onOpenTrophyCard,
   onLogAnother,
 }) => {
@@ -185,6 +188,7 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
   const [displayPhotoUrl, setDisplayPhotoUrl] = useState<string | undefined>(catchLog?.photoUrl);
   const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
   const [confirmRemovePhoto, setConfirmRemovePhoto] = useState(false);
+  const [detectedPhotoExif, setDetectedPhotoExif] = useState<PhotoExifData | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
   // Feedback & Delete confirmation
@@ -235,6 +239,7 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
       setIsEditingNotes(false);
       setIsEditingCoords(false);
       setConfirmRemovePhoto(false);
+      setDetectedPhotoExif(null);
       setShowConfirmDelete(false);
       setSaveToast(null);
       syncFormFieldsFromCatch(catchLog);
@@ -351,6 +356,13 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
     if (!file) return;
     setIsProcessingPhoto(true);
     try {
+      const exif = await extractPhotoExif(file);
+      if (exif.lat !== undefined && exif.lon !== undefined) {
+        setDetectedPhotoExif(exif);
+      } else {
+        setDetectedPhotoExif(null);
+      }
+
       const compressed = await compressImageUnder500KB(file);
       setDisplayPhotoUrl(compressed.dataUrl);
       setConfirmRemovePhoto(false);
@@ -531,6 +543,44 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
             <div className="flex items-center gap-2 text-emerald-300 text-xs bg-emerald-950/80 px-3 py-2 rounded-xl border border-emerald-500/50 animate-in fade-in duration-150">
               <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
               <span className="font-bold">{saveToast}</span>
+            </div>
+          )}
+
+          {/* Photo EXIF GPS Relocation Offer */}
+          {detectedPhotoExif?.lat !== undefined && detectedPhotoExif?.lon !== undefined && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sky-200 text-xs bg-sky-950/75 px-3 py-2.5 rounded-xl border border-sky-500/50">
+              <div className="flex items-center gap-2 min-w-0">
+                <MapPin className="w-4 h-4 text-sky-400 shrink-0" />
+                <span className="font-bold">
+                  Photo GPS found ({detectedPhotoExif.lat.toFixed(5)}°, {detectedPhotoExif.lon.toFixed(5)}°)
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setDetectedPhotoExif(null)}
+                  className="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer"
+                >
+                  Dismiss
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdate(catchLog.id, {
+                      lat: detectedPhotoExif.lat!,
+                      lon: detectedPhotoExif.lon!,
+                      ...(detectedPhotoExif.timestamp ? { timestamp: detectedPhotoExif.timestamp } : {}),
+                    });
+                    setEditLat(detectedPhotoExif.lat!);
+                    setEditLon(detectedPhotoExif.lon!);
+                    setDetectedPhotoExif(null);
+                    showToastMessage('Moved catch pin to photo GPS location');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-black cursor-pointer"
+                >
+                  Move Pin to Photo Spot
+                </button>
+              </div>
             </div>
           )}
 
@@ -1206,6 +1256,22 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
                 </span>
               </span>
               <div className="flex items-center gap-2 flex-wrap">
+                {onRepositionOnMap && (
+                  <button
+                    type="button"
+                    id="catch-detail-move-pin-map-btn"
+                    onClick={() => {
+                      onRepositionOnMap(catchLog);
+                      onClose();
+                    }}
+                    className="flex items-center gap-1 font-bold px-2.5 py-1 rounded-lg text-xs transition cursor-pointer bg-orange-500/20 text-orange-300 border border-orange-500/50 hover:bg-orange-500 hover:text-slate-950 active:scale-95"
+                    title="Move this catch pin directly on the satellite map"
+                  >
+                    <MapPin className="w-3.5 h-3.5" />
+                    <span>Move Pin on Map</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => {
@@ -1218,12 +1284,12 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
                   className={`flex items-center gap-1 font-bold px-2 py-1 rounded-lg text-xs transition cursor-pointer ${
                     isEditingCoords
                       ? 'bg-orange-500 text-slate-950'
-                      : 'bg-slate-800 text-orange-400 hover:text-orange-300'
+                      : 'bg-slate-800 text-slate-300 hover:text-orange-300'
                   }`}
-                  title="Adjust or fix coordinates for this catch"
+                  title="Edit exact latitude/longitude numbers"
                 >
                   <Crosshair className="w-3.5 h-3.5" />
-                  <span>{isEditingCoords ? 'Close' : 'Adjust Location'}</span>
+                  <span>{isEditingCoords ? 'Close' : 'Edit Coords'}</span>
                 </button>
 
                 <button
@@ -1264,6 +1330,20 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
                     Preserves locked telemetry &amp; date/time
                   </span>
                 </div>
+
+                {onRepositionOnMap && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onRepositionOnMap(catchLog);
+                      onClose();
+                    }}
+                    className="w-full py-2 px-3 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shadow"
+                  >
+                    <MapPin className="w-3.5 h-3.5" />
+                    <span>Pick Correct Spot Directly on Satellite Map</span>
+                  </button>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono">
                   <div>

@@ -48,13 +48,18 @@ import { getLiveEnvironmentalSnapshot } from '../services/weatherAndWaterService
 import { calculateSolunar } from '../utils/solunar';
 import { compressImageUnder500KB } from '../utils/imageCompressor';
 import { getSafeCurrentPosition, canAccessGeolocation } from '../utils/geolocation';
+import { extractPhotoExif, PhotoExifData } from '../utils/exifExtractor';
+
+export type CatchCoordSource = 'map' | 'gps' | 'exif' | 'manual';
 
 interface CatchModalProps {
   isOpen: boolean;
+  isHiddenForMapPick?: boolean;
   onClose: () => void;
   onSave: (log: CatchLog, photoBlob?: Blob | null) => void;
+  onPickOnMap?: (currentCoords: { lat: number; lon: number }) => void;
   currentMode: FishingMode;
-  initialCoords?: { lat: number; lon: number; accuracy?: number };
+  initialCoords?: { lat: number; lon: number; accuracy?: number; source?: 'map' | 'gps' };
   initialIsBait?: boolean;
   prefill?: {
     waterDepthFeet?: number;
@@ -172,8 +177,10 @@ const CLARITY_OPTIONS: WaterClarity[] = ['Muddy', 'Stained', 'Clear'];
 
 export const CatchModal: React.FC<CatchModalProps> = ({
   isOpen,
+  isHiddenForMapPick = false,
   onClose,
   onSave,
+  onPickOnMap,
   currentMode,
   initialCoords,
   initialIsBait = false,
@@ -185,6 +192,14 @@ export const CatchModal: React.FC<CatchModalProps> = ({
   const [lat, setLat] = useState<number>(initialCoords?.lat ?? 32.4610);
   const [lon, setLon] = useState<number>(initialCoords?.lon ?? -84.9877);
   const [accuracy, setAccuracy] = useState<number | undefined>(initialCoords?.accuracy);
+  const [coordSource, setCoordSource] = useState<CatchCoordSource>(
+    initialCoords?.source === 'map' ? 'map' : 'gps'
+  );
+  const [hasAcquiredCoords, setHasAcquiredCoords] = useState<boolean>(Boolean(initialCoords));
+  const [isGpsFallbackWarning, setIsGpsFallbackWarning] = useState<boolean>(false);
+  const [gpsFallbackReason, setGpsFallbackReason] = useState<string | null>(null);
+  const [detectedPhotoExif, setDetectedPhotoExif] = useState<PhotoExifData | null>(null);
+  const [exifAppliedNotice, setExifAppliedNotice] = useState<string | null>(null);
   const [timestamp, setTimestamp] = useState<number>(Date.now());
 
   // Catfish Form Selections
@@ -227,7 +242,12 @@ export const CatchModal: React.FC<CatchModalProps> = ({
       const coords = await getSafeCurrentPosition();
       setLat(coords.lat);
       setLon(coords.lon);
-      setAccuracy(coords.accuracy);
+      setAccuracy(coords.isFallback ? undefined : coords.accuracy);
+      setCoordSource('gps');
+      setHasAcquiredCoords(true);
+      setIsGpsFallbackWarning(coords.isFallback);
+      setGpsFallbackReason(coords.isFallback ? coords.fallbackReason || 'Using last saved location' : null);
+      setExifAppliedNotice(null);
     } finally {
       setIsSnappingGps(false);
     }
@@ -239,13 +259,18 @@ export const CatchModal: React.FC<CatchModalProps> = ({
   });
   const [isFetchingEnv, setIsFetchingEnv] = useState<boolean>(true);
 
-  // Sync initialCoords changes whenever opened
+  // Sync initialCoords changes whenever opened or updated from Map Picker
   useEffect(() => {
     if (initialCoords) {
       setLat(initialCoords.lat);
       setLon(initialCoords.lon);
-      if (initialCoords.accuracy !== undefined) {
-        setAccuracy(initialCoords.accuracy);
+      setAccuracy(initialCoords.accuracy);
+      setCoordSource(initialCoords.source === 'map' ? 'map' : 'gps');
+      setHasAcquiredCoords(true);
+      setIsGpsFallbackWarning(false);
+      setGpsFallbackReason(null);
+      if (initialCoords.source === 'map') {
+        setExifAppliedNotice(null);
       }
     }
   }, [initialCoords, isOpen]);
@@ -295,18 +320,30 @@ export const CatchModal: React.FC<CatchModalProps> = ({
           if (!isCancelled) {
             targetLat = pos.lat;
             targetLon = pos.lon;
-            targetAcc = pos.accuracy;
+            targetAcc = pos.isFallback ? undefined : pos.accuracy;
             setLat(targetLat);
             setLon(targetLon);
             setAccuracy(targetAcc);
+            setCoordSource('gps');
+            setHasAcquiredCoords(true);
+            setIsGpsFallbackWarning(pos.isFallback);
+            setGpsFallbackReason(
+              pos.isFallback ? pos.fallbackReason || 'Using last saved location' : null
+            );
           }
         } catch {
-          // Keep current fallback coordinates
+          if (!isCancelled) {
+            setIsGpsFallbackWarning(true);
+            setGpsFallbackReason('Could not acquire live GPS fix');
+          }
         }
       } else if (initialCoords && !isCancelled) {
         setLat(initialCoords.lat);
         setLon(initialCoords.lon);
         setAccuracy(initialCoords.accuracy);
+        setHasAcquiredCoords(true);
+        setIsGpsFallbackWarning(false);
+        setGpsFallbackReason(null);
       }
 
       setIsFetchingEnv(true);
@@ -337,6 +374,29 @@ export const CatchModal: React.FC<CatchModalProps> = ({
     };
   }, [isOpen]);
 
+  const applyPhotoExifLocation = (exif: PhotoExifData) => {
+    if (exif.lat !== undefined && exif.lon !== undefined) {
+      setLat(exif.lat);
+      setLon(exif.lon);
+      setAccuracy(undefined);
+      setCoordSource('exif');
+      setHasAcquiredCoords(true);
+      setIsGpsFallbackWarning(false);
+      setGpsFallbackReason(null);
+      setExifAppliedNotice(
+        `Using GPS location from photo (${exif.lat.toFixed(5)}°, ${exif.lon.toFixed(5)}°)`
+      );
+    }
+    if (exif.timestamp !== undefined) {
+      setTimestamp(exif.timestamp);
+      setCustomDateTime(
+        new Date(exif.timestamp - new Date().getTimezoneOffset() * 60000)
+          .toISOString()
+          .slice(0, 16)
+      );
+    }
+  };
+
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -344,6 +404,18 @@ export const CatchModal: React.FC<CatchModalProps> = ({
 
     setIsCompressingPhoto(true);
     try {
+      // Extract EXIF GPS & capture time BEFORE canvas compression strips metadata
+      const exif = await extractPhotoExif(file);
+      if (exif.lat !== undefined && exif.lon !== undefined) {
+        setDetectedPhotoExif(exif);
+        // Auto-apply photo's river GPS when the user didn't explicitly tap a map spot or type manual coords
+        if (coordSource === 'gps') {
+          applyPhotoExifLocation(exif);
+        }
+      } else {
+        setDetectedPhotoExif(null);
+      }
+
       // Compress client-side to strictly under 500KB for offline IndexedDB storage
       const compressed = await compressImageUnder500KB(file, 480 * 1024);
       setPhotoBlob(compressed.blob);
@@ -388,13 +460,12 @@ export const CatchModal: React.FC<CatchModalProps> = ({
       finalBaitRig = normalizeBaitName(enteredBait);
     }
 
-    // CRITICAL FIX: If coordinates were explicitly provided (from map, reticle, or prefilled waypoint),
-    // or if the user edited them manually, NEVER overwrite them with the device's live geolocation.
+    // NEVER overwrite map-picked, EXIF-extracted, manually-edited, or already-locked coordinates!
     let saveLat = lat;
     let saveLon = lon;
     let saveAccuracy = accuracy;
 
-    if (!initialCoords && !showLocationTimeEditor) {
+    if (!hasAcquiredCoords && coordSource === 'gps') {
       try {
         const quickPos = await getSafeCurrentPosition();
         saveLat = quickPos.lat;
@@ -425,6 +496,7 @@ export const CatchModal: React.FC<CatchModalProps> = ({
       photoUrl: photoUrl || undefined,
       photoRotation: photoRotation || undefined,
       isSynced: false, // Default to false for offline queue
+      updatedAt: new Date().toISOString(),
       photoSizeBytes: photoBlob ? photoBlob.size : undefined,
       notes: isQuickPin && !computedNotes ? '⚡ Quick Pin logged on the water (Edit later)' : computedNotes,
       environmentalSnapshot: envSnapshot,
@@ -434,7 +506,7 @@ export const CatchModal: React.FC<CatchModalProps> = ({
     onClose();
   };
 
-  if (!isOpen) return null;
+  if (!isOpen || isHiddenForMapPick) return null;
 
   return (
     <div
@@ -454,9 +526,35 @@ export const CatchModal: React.FC<CatchModalProps> = ({
             <div className="min-w-0 flex-1">
               <h2 className="font-extrabold text-xs sm:text-base md:text-lg text-white uppercase tracking-wider font-mono flex flex-wrap items-center gap-1.5">
                 <span className="truncate">{logType === 'bait' ? 'LOG BAIT SPOT' : 'DROP PIN & LOG CATCH'}</span>
-                {initialCoords && (
+                {coordSource === 'map' && (
                   <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-[9px] font-bold font-mono tracking-normal shrink-0">
-                    SPOT LOCKED
+                    MAP SPOT
+                  </span>
+                )}
+                {coordSource === 'exif' && (
+                  <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 text-[9px] font-bold font-mono tracking-normal shrink-0">
+                    PHOTO GPS
+                  </span>
+                )}
+                {coordSource === 'manual' && (
+                  <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 border border-violet-500/40 text-[9px] font-bold font-mono tracking-normal shrink-0">
+                    CUSTOM SPOT
+                  </span>
+                )}
+                {coordSource === 'gps' && !isGpsFallbackWarning && (
+                  <span
+                    className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9px] font-bold font-mono tracking-normal shrink-0"
+                    title="Using your device's current live GPS location. Tap 'Pick on Map' if caught elsewhere."
+                  >
+                    CURRENT GPS
+                  </span>
+                )}
+                {coordSource === 'gps' && isGpsFallbackWarning && (
+                  <span
+                    className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/50 text-[9px] font-bold font-mono tracking-normal shrink-0"
+                    title="Live satellite GPS has not locked yet; showing last saved coordinates."
+                  >
+                    LAST SAVED GPS
                   </span>
                 )}
               </h2>
@@ -470,7 +568,18 @@ export const CatchModal: React.FC<CatchModalProps> = ({
                   <Edit3 className="w-3 h-3 text-orange-400 shrink-0" />
                   <span>{lat.toFixed(5)}°, {lon.toFixed(5)}°</span>
                 </button>
-                {accuracy && <span className="text-slate-500 shrink-0">±{Math.round(accuracy)}m</span>}
+                {onPickOnMap && (
+                  <button
+                    type="button"
+                    onClick={() => onPickOnMap({ lat, lon })}
+                    className="px-1.5 py-0.5 rounded bg-orange-500/20 hover:bg-orange-500 text-orange-300 hover:text-slate-950 border border-orange-500/40 font-bold text-[10px] flex items-center gap-1 transition cursor-pointer shrink-0"
+                    title="Pick the exact catch location on the satellite map"
+                  >
+                    <MapPin className="w-2.5 h-2.5" />
+                    <span>Pick on Map</span>
+                  </button>
+                )}
+                {accuracy && coordSource === 'gps' && <span className="text-slate-500 shrink-0">±{Math.round(accuracy)}m</span>}
                 <span className="text-slate-600 hidden xs:inline">•</span>
                 <button
                   type="button"
@@ -518,6 +627,81 @@ export const CatchModal: React.FC<CatchModalProps> = ({
           </div>
         </div>
 
+        {/* Stale / Fallback GPS Warning Banner */}
+        {coordSource === 'gps' && isGpsFallbackWarning && (
+          <div className="px-3 sm:px-4 py-2 bg-rose-950/85 border-b border-rose-500/50 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-rose-100">
+            <span className="flex items-center gap-1.5 font-bold">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>
+                No live GPS lock yet ({gpsFallbackReason || 'last saved spot'}). Tap &ldquo;Pick on Map&rdquo; to verify your river spot before saving.
+              </span>
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onPickOnMap && (
+                <button
+                  type="button"
+                  onClick={() => onPickOnMap({ lat, lon })}
+                  className="px-2.5 py-1 rounded bg-orange-500 hover:bg-orange-400 text-slate-950 font-black cursor-pointer"
+                >
+                  Pick on Map
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleSnapLiveGps}
+                disabled={isSnappingGps}
+                className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 font-bold cursor-pointer"
+              >
+                {isSnappingGps ? 'Retrying...' : 'Retry GPS'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Photo EXIF GPS Applied / Available Notice Banner */}
+        {exifAppliedNotice ? (
+          <div className="px-3 sm:px-4 py-2 bg-sky-950/80 border-b border-sky-500/40 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-sky-200">
+            <span className="flex items-center gap-1.5 font-bold">
+              <MapPin className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span>{exifAppliedNotice}</span>
+            </span>
+            <div className="flex items-center gap-1.5">
+              {onPickOnMap && (
+                <button
+                  type="button"
+                  onClick={() => onPickOnMap({ lat, lon })}
+                  className="px-2 py-0.5 rounded bg-sky-900 hover:bg-sky-800 text-sky-200 border border-sky-500/40 font-bold cursor-pointer"
+                >
+                  Adjust on Map
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleSnapLiveGps}
+                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer"
+              >
+                Use Current GPS
+              </button>
+            </div>
+          </div>
+        ) : detectedPhotoExif?.lat !== undefined && detectedPhotoExif?.lon !== undefined && coordSource !== 'exif' ? (
+          <div className="px-3 sm:px-4 py-2 bg-sky-950/60 border-b border-sky-500/30 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-sky-200">
+            <span className="flex items-center gap-1.5">
+              <Camera className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span>
+                Photo GPS detected ({detectedPhotoExif.lat.toFixed(5)}°, {detectedPhotoExif.lon.toFixed(5)}°)
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => applyPhotoExifLocation(detectedPhotoExif)}
+              className="px-2.5 py-0.5 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 font-black cursor-pointer"
+            >
+              Use Photo Location
+            </button>
+          </div>
+        ) : null}
+
         {/* Manual Date/Time & Coordinate Customizer Panel */}
         {showLocationTimeEditor && (
           <div className="p-3 bg-slate-950 border-b border-orange-500/40 space-y-2.5 animate-in slide-in-from-top duration-150">
@@ -529,7 +713,7 @@ export const CatchModal: React.FC<CatchModalProps> = ({
               <button
                 type="button"
                 onClick={() => setShowLocationTimeEditor(false)}
-                className="text-slate-400 hover:text-white text-xs px-2 py-0.5 rounded bg-slate-800"
+                className="text-slate-400 hover:text-white text-xs px-2 py-0.5 rounded bg-slate-800 cursor-pointer"
               >
                 Done
               </button>
@@ -542,7 +726,16 @@ export const CatchModal: React.FC<CatchModalProps> = ({
                   type="number"
                   step="0.00001"
                   value={lat}
-                  onChange={(e) => setLat(parseFloat(e.target.value) || 0)}
+                  onChange={(e) => {
+                    const parsed = parseFloat(e.target.value);
+                    if (!isNaN(parsed)) {
+                      setLat(parsed);
+                      setCoordSource('manual');
+                      setHasAcquiredCoords(true);
+                      setIsGpsFallbackWarning(false);
+                      setGpsFallbackReason(null);
+                    }
+                  }}
                   className="w-full p-2 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono text-xs focus:border-orange-500 outline-none"
                 />
               </div>
@@ -552,7 +745,16 @@ export const CatchModal: React.FC<CatchModalProps> = ({
                   type="number"
                   step="0.00001"
                   value={lon}
-                  onChange={(e) => setLon(parseFloat(e.target.value) || 0)}
+                  onChange={(e) => {
+                    const parsed = parseFloat(e.target.value);
+                    if (!isNaN(parsed)) {
+                      setLon(parsed);
+                      setCoordSource('manual');
+                      setHasAcquiredCoords(true);
+                      setIsGpsFallbackWarning(false);
+                      setGpsFallbackReason(null);
+                    }
+                  }}
                   className="w-full p-2 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono text-xs focus:border-orange-500 outline-none"
                 />
               </div>
@@ -574,22 +776,31 @@ export const CatchModal: React.FC<CatchModalProps> = ({
             </div>
 
             <div className="flex items-center justify-between pt-1 flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={handleSnapLiveGps}
-                disabled={isSnappingGps}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-950 text-sky-300 border border-sky-600/60 hover:bg-sky-900 text-xs font-mono font-bold transition cursor-pointer"
-              >
-                {isSnappingGps ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Crosshair className="w-3.5 h-3.5 text-sky-400" />
+              <div className="flex items-center gap-2 flex-wrap">
+                {onPickOnMap && (
+                  <button
+                    type="button"
+                    onClick={() => onPickOnMap({ lat, lon })}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-mono font-bold transition cursor-pointer shadow"
+                  >
+                    <MapPin className="w-3.5 h-3.5" />
+                    <span>Pick Spot on Satellite Map</span>
+                  </button>
                 )}
-                <span>{isSnappingGps ? 'Acquiring Satellite GPS Fix...' : 'Snap Coordinates to Live Device GPS'}</span>
-              </button>
-              <p className="text-[10px] text-slate-400 italic">
-                💡 Tip: You can also tap anywhere directly on the satellite map to pin that exact structure.
-              </p>
+                <button
+                  type="button"
+                  onClick={handleSnapLiveGps}
+                  disabled={isSnappingGps}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-950 text-sky-300 border border-sky-600/60 hover:bg-sky-900 text-xs font-mono font-bold transition cursor-pointer"
+                >
+                  {isSnappingGps ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Crosshair className="w-3.5 h-3.5 text-sky-400" />
+                  )}
+                  <span>{isSnappingGps ? 'Acquiring GPS...' : 'Snap to Current GPS'}</span>
+                </button>
+              </div>
             </div>
           </div>
         )}

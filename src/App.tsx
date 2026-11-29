@@ -36,7 +36,7 @@ import { calculateSolunar } from './utils/solunar';
 import { getLiveEnvironmentalSnapshot } from './services/weatherAndWaterService';
 import { Header } from './components/Header';
 import { LiveTicker } from './components/LiveTicker';
-import { MapView } from './components/MapView';
+import { MapView, MapLocationPickerState } from './components/MapView';
 import { CatchModal } from './components/CatchModal';
 import { CatchDetailModal } from './components/CatchDetailModal';
 import { TrophyCardModal } from './components/TrophyCardModal';
@@ -62,11 +62,14 @@ export default function App() {
 
   // Modals & State
   const [isCatchModalOpen, setIsCatchModalOpen] = useState(false);
-  const [catchModalInitialCoords, setCatchModalInitialCoords] = useState<{ lat: number; lon: number; accuracy?: number } | undefined>();
+  const [catchModalInitialCoords, setCatchModalInitialCoords] = useState<
+    { lat: number; lon: number; accuracy?: number; source?: 'map' | 'gps' } | undefined
+  >();
   const [catchModalIsBait, setCatchModalIsBait] = useState(false);
   const [catchModalPrefill, setCatchModalPrefill] = useState<any | undefined>(undefined);
   const [selectedCatch, setSelectedCatch] = useState<CatchLog | null>(null);
   const [trophyCardCatch, setTrophyCardCatch] = useState<CatchLog | null>(null);
+  const [mapLocationPicker, setMapLocationPicker] = useState<MapLocationPickerState | null>(null);
   const [saveSuccessToast, setSaveSuccessToast] = useState<string | null>(null);
 
   // Lunar and Barometric Educational Modals
@@ -110,12 +113,13 @@ export default function App() {
 
   // Check if any full-screen modal or dialog window is active
   const isAnyModalOpen = Boolean(
-    isCatchModalOpen ||
+    (isCatchModalOpen && mapLocationPicker?.mode !== 'pick_for_new_catch') ||
     selectedCatch ||
     trophyCardCatch ||
     isMoonModalOpen ||
     isPressureModalOpen ||
-    isInstallModalOpen
+    isInstallModalOpen ||
+    mapLocationPicker
   );
 
   useEffect(() => {
@@ -129,6 +133,13 @@ export default function App() {
 
   useEffect(() => {
     const handlePopState = () => {
+      // 0. If moving/picking a pin on the map, cancel picker first
+      if (mapLocationPicker) {
+        setMapLocationPicker(null);
+        modalOpenRef.current = false;
+        return;
+      }
+
       // 1. If any modal is open, close it cleanly
       if (
         isCatchModalOpen ||
@@ -159,6 +170,7 @@ export default function App() {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, [
+    mapLocationPicker,
     isCatchModalOpen,
     selectedCatch,
     trophyCardCatch,
@@ -213,28 +225,31 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // GPS Telemetry State (seeded with last-known position so app opens on familiar water)
+  // GPS Telemetry State (seeded with last-known coordinates only for initial map framing;
+  // status stays 'searching' with isLiveFix: false until real hardware GPS responds)
   const [gpsState, setGpsState] = useState<LiveGpsState>(() => {
     const lastLoc = getLastKnownLocation();
     if (lastLoc) {
       return {
         lat: lastLoc.lat,
         lon: lastLoc.lon,
-        accuracy: 5.0,
+        accuracy: null,
         heading: null,
         speedMph: null,
-        status: 'searching', // Stays searching on startup until live GPS locks
-        lastUpdated: lastLoc.timestamp,
+        status: 'searching',
+        lastUpdated: null,
+        isLiveFix: false,
       };
     }
     return {
       lat: 32.4610,
       lon: -84.9877,
-      accuracy: 4.5,
+      accuracy: null,
       heading: null,
       speedMph: null,
       status: 'searching',
       lastUpdated: null,
+      isLiveFix: false,
     };
   });
 
@@ -280,7 +295,8 @@ export default function App() {
         ...prev,
         lat: prev.lat ?? fallbackLat,
         lon: prev.lon ?? fallbackLon,
-        status: 'standby',
+        status: 'idle',
+        isLiveFix: false,
         error: 'Geolocation is not supported by this browser.',
       }));
       return;
@@ -300,11 +316,12 @@ export default function App() {
       setGpsState(prev => ({
         lat: prev.lat ?? fallbackLat,
         lon: prev.lon ?? fallbackLon,
-        accuracy: prev.accuracy ?? 5.0,
+        accuracy: prev.accuracy ?? null,
         heading: prev.heading,
         speedMph: prev.speedMph,
-        status: prev.lastUpdated ? 'locked' : 'searching',
-        lastUpdated: prev.lastUpdated ?? null,
+        status: prev.isLiveFix ? 'locked' : 'denied',
+        lastUpdated: prev.isLiveFix ? prev.lastUpdated : null,
+        isLiveFix: Boolean(prev.isLiveFix),
         error: isGeolocationBlockedByPolicy() ? 'GPS permission is blocked in browser settings.' : undefined,
       }));
       return;
@@ -312,7 +329,7 @@ export default function App() {
 
     setGpsState(prev => ({
       ...prev,
-      status: prev.lastUpdated ? 'locked' : 'searching',
+      status: prev.isLiveFix ? 'locked' : 'searching',
       error: undefined,
     }));
 
@@ -342,6 +359,7 @@ export default function App() {
             speedMph: pos.coords.speed ? Math.round(pos.coords.speed * 2.23694) : null,
             status: 'locked',
             lastUpdated: Date.now(),
+            isLiveFix: true,
             error: undefined,
           });
         },
@@ -364,18 +382,19 @@ export default function App() {
             setGpsState(prev => ({
               lat: prev.lat ?? fallbackLat,
               lon: prev.lon ?? fallbackLon,
-              accuracy: prev.accuracy ?? 5.0,
+              accuracy: prev.accuracy ?? null,
               heading: prev.heading,
               speedMph: prev.speedMph,
-              status: prev.lastUpdated ? 'locked' : 'searching',
-              lastUpdated: prev.lastUpdated ?? null,
+              status: prev.isLiveFix ? 'locked' : 'denied',
+              lastUpdated: prev.isLiveFix ? prev.lastUpdated : null,
+              isLiveFix: Boolean(prev.isLiveFix),
               error: 'Location access was denied in browser settings.',
             }));
           } else {
-            // Transient timeout or acquiring satellites: do not kill watch
+            // Transient timeout or acquiring satellites: never fake 'locked' from stale cached coords
             setGpsState(prev => ({
               ...prev,
-              status: prev.lastUpdated ? 'locked' : 'searching',
+              status: prev.isLiveFix ? 'locked' : 'searching',
               error: err.code === 3 ? 'Acquiring satellite fix...' : err.message,
             }));
           }
@@ -391,11 +410,12 @@ export default function App() {
       setGpsState(prev => ({
         lat: prev.lat ?? fallbackLat,
         lon: prev.lon ?? fallbackLon,
-        accuracy: 5.0,
+        accuracy: null,
         heading: null,
         speedMph: null,
-        status: prev.lastUpdated ? 'locked' : 'searching',
-        lastUpdated: prev.lastUpdated ?? null,
+        status: prev.isLiveFix ? 'locked' : 'denied',
+        lastUpdated: prev.isLiveFix ? prev.lastUpdated : null,
+        isLiveFix: Boolean(prev.isLiveFix),
       }));
     }
   }, []);
@@ -472,7 +492,12 @@ export default function App() {
   // This completely prevents banking stale or hardcoded startup coordinates.
   useEffect(() => {
     if (!navigator.onLine) return;
-    if (gpsState.status !== 'locked' || gpsState.lat === null || gpsState.lon === null) {
+    if (
+      gpsState.status !== 'locked' ||
+      !gpsState.isLiveFix ||
+      gpsState.lat === null ||
+      gpsState.lon === null
+    ) {
       return;
     }
 
@@ -484,7 +509,7 @@ export default function App() {
     }, 1200);
 
     return () => clearTimeout(timer);
-  }, [quantizedLat, quantizedLon, gpsState.status]);
+  }, [quantizedLat, quantizedLon, gpsState.status, gpsState.isLiveFix]);
 
   // Catch Operations
   const handleSaveNewCatch = async (newLog: CatchLog, photoBlob?: Blob | null) => {
@@ -493,7 +518,7 @@ export default function App() {
 
     // 2. Show immediate tactical confirmation toast
     setSaveSuccessToast(
-      `Catch "${newLog.species}" saved locally to device (Satellite GPS locked) ✓`
+      `Catch "${newLog.species}" saved locally to device ✓`
     );
     setTimeout(() => {
       setSaveSuccessToast(null);
@@ -508,11 +533,12 @@ export default function App() {
   };
 
   const handleUpdateCatch = async (id: string, updates: Partial<CatchLog>, photoBlob?: Blob | null) => {
-    // Always mark updates as unsynced so offlineSyncService uploads the new photo & data to Firestore
+    // Always mark updates as unsynced with a fresh updatedAt so newer local edits never get overwritten by cloud
     const enrichedUpdates: Partial<CatchLog> = {
       ...updates,
       isSynced: false,
       syncedAt: undefined,
+      updatedAt: updates.updatedAt || new Date().toISOString(),
     };
 
     // Optimistically update React state immediately so UI feels instant
@@ -589,15 +615,88 @@ export default function App() {
   ) => {
     setCatchModalIsBait(isBait);
     setCatchModalPrefill(prefillData);
+    const hasFreshLiveGps = Boolean(
+      gpsState.status === 'locked' &&
+        gpsState.isLiveFix &&
+        gpsState.lat !== null &&
+        gpsState.lon !== null &&
+        gpsState.lastUpdated &&
+        Date.now() - gpsState.lastUpdated < 5 * 60 * 1000
+    );
+
     if (coords) {
-      setCatchModalInitialCoords({ lat: coords.lat, lon: coords.lon, accuracy: gpsState.accuracy ?? 5 });
-    } else if (gpsState.status === 'locked' && gpsState.lat && gpsState.lon) {
-      setCatchModalInitialCoords({ lat: gpsState.lat, lon: gpsState.lon, accuracy: gpsState.accuracy ?? 5 });
+      setCatchModalInitialCoords({
+        lat: coords.lat,
+        lon: coords.lon,
+        accuracy: undefined,
+        source: 'map',
+      });
+    } else if (hasFreshLiveGps && gpsState.lat !== null && gpsState.lon !== null) {
+      setCatchModalInitialCoords({
+        lat: gpsState.lat,
+        lon: gpsState.lon,
+        accuracy: gpsState.accuracy ?? 5,
+        source: 'gps',
+      });
     } else {
-      // Leave undefined so CatchModal actively acquires fresh hardware GPS lock directly
+      // Leave undefined so CatchModal actively requests fresh hardware GPS & warns if unavailable
       setCatchModalInitialCoords(undefined);
     }
     setIsCatchModalOpen(true);
+  };
+
+  // Start Interactive Map Reposition Mode for an existing catch pin
+  const handleStartRepositionCatch = (catchLog: CatchLog) => {
+    setSelectedCatch(null);
+    setActiveView('map');
+    setMapLocationPicker({
+      mode: 'reposition_catch',
+      catchId: catchLog.id,
+      label: `Move Pin: ${catchLog.species}${catchLog.weightLbs ? ` (${catchLog.weightLbs} lbs)` : ''}`,
+      initialLat: catchLog.lat,
+      initialLon: catchLog.lon,
+    });
+  };
+
+  // Start Interactive Map Picker while logging a new catch (preserves form state)
+  const handlePickLocationForNewCatch = (currentCoords: { lat: number; lon: number }) => {
+    setActiveView('map');
+    setMapLocationPicker({
+      mode: 'pick_for_new_catch',
+      label: 'Pick Exact Catch Spot on Map',
+      initialLat: currentCoords.lat,
+      initialLon: currentCoords.lon,
+    });
+  };
+
+  const handleConfirmLocationPicker = async (coords: { lat: number; lon: number }) => {
+    if (!mapLocationPicker) return;
+
+    if (mapLocationPicker.mode === 'reposition_catch' && mapLocationPicker.catchId) {
+      const targetId = mapLocationPicker.catchId;
+      setMapLocationPicker(null);
+      await handleUpdateCatch(targetId, {
+        lat: coords.lat,
+        lon: coords.lon,
+      });
+      setMapFocusTarget({ lat: coords.lat, lon: coords.lon, zoom: 16, timestamp: Date.now() });
+      setSaveSuccessToast('Catch pin relocated & queued for cloud sync ✓');
+      setTimeout(() => {
+        setSaveSuccessToast(null);
+      }, 3500);
+    } else if (mapLocationPicker.mode === 'pick_for_new_catch') {
+      setCatchModalInitialCoords({
+        lat: coords.lat,
+        lon: coords.lon,
+        accuracy: undefined,
+        source: 'map',
+      });
+      setMapLocationPicker(null);
+    }
+  };
+
+  const handleCancelLocationPicker = () => {
+    setMapLocationPicker(null);
   };
 
   // Log Successive Fish at an established waypoint/spot
@@ -607,6 +706,7 @@ export default function App() {
       lat: sourceCatch.lat,
       lon: sourceCatch.lon,
       accuracy: sourceCatch.accuracyMeters ?? 5,
+      source: 'map',
     });
     setCatchModalPrefill({
       waterDepthFeet: sourceCatch.waterDepthFeet,
@@ -632,11 +732,20 @@ export default function App() {
     current?: any;
   }) => {
     setCatchModalIsBait(false);
-    if (gpsState.lat && gpsState.lon) {
+    const hasFreshLiveGps = Boolean(
+      gpsState.status === 'locked' &&
+        gpsState.isLiveFix &&
+        gpsState.lat !== null &&
+        gpsState.lon !== null &&
+        gpsState.lastUpdated &&
+        Date.now() - gpsState.lastUpdated < 5 * 60 * 1000
+    );
+    if (hasFreshLiveGps && gpsState.lat !== null && gpsState.lon !== null) {
       setCatchModalInitialCoords({
         lat: gpsState.lat,
         lon: gpsState.lon,
         accuracy: gpsState.accuracy ?? 5,
+        source: 'gps',
       });
     } else {
       setCatchModalInitialCoords(undefined);
@@ -691,6 +800,9 @@ export default function App() {
             onClearFocusTarget={handleClearFocusTarget}
             isVisible={activeView === 'map'}
             isAnyModalOpen={isAnyModalOpen}
+            locationPicker={mapLocationPicker}
+            onConfirmLocationPicker={handleConfirmLocationPicker}
+            onCancelLocationPicker={handleCancelLocationPicker}
           />
         </div>
 
@@ -798,12 +910,17 @@ export default function App() {
       {isCatchModalOpen && (
         <CatchModal
           isOpen={isCatchModalOpen}
+          isHiddenForMapPick={mapLocationPicker?.mode === 'pick_for_new_catch'}
           onClose={() => {
             setIsCatchModalOpen(false);
             setCatchModalPrefill(undefined);
             setCatchModalInitialCoords(undefined);
+            if (mapLocationPicker?.mode === 'pick_for_new_catch') {
+              setMapLocationPicker(null);
+            }
           }}
           onSave={handleSaveNewCatch}
+          onPickOnMap={handlePickLocationForNewCatch}
           currentMode={mode}
           initialCoords={catchModalInitialCoords}
           initialIsBait={catchModalIsBait}
@@ -819,6 +936,7 @@ export default function App() {
           onDelete={handleDeleteCatch}
           onUpdate={handleUpdateCatch}
           onCenterOnMap={handleCenterOnMap}
+          onRepositionOnMap={handleStartRepositionCatch}
           onOpenTrophyCard={(log) => setTrophyCardCatch(log)}
           onLogAnother={handleLogAnotherAtSpot}
         />

@@ -161,6 +161,7 @@ export interface CatchLog {
   photoRotation?: number;
   isSynced?: boolean;
   syncedAt?: number;
+  updatedAt?: string | number;
   syncError?: string;
   photoSizeBytes?: number;
   environmentalSnapshot: EnvironmentalSnapshot;
@@ -207,6 +208,7 @@ export interface LiveGpsState {
   speedMph: number | null;
   status: 'searching' | 'locked' | 'denied' | 'idle' | 'simulated';
   lastUpdated: number | null;
+  isLiveFix?: boolean;
   error?: string;
 }
 

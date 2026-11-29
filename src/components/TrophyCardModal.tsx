@@ -426,16 +426,19 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
       ctx.fillStyle = '#020617';
       ctx.fillRect(photoX, photoY, photoW, photoH);
 
-      // Preload image asynchronously if photo exists
+      // Preload image asynchronously if photo exists (use same-origin proxy for Firebase Storage URLs so canvas never taints)
       let loadedImg: HTMLImageElement | null = null;
       if (photoUrl) {
+        const exportPhotoSrc = photoUrl.startsWith('https://firebasestorage.googleapis.com/')
+          ? `/api/proxy-photo?url=${encodeURIComponent(photoUrl)}`
+          : photoUrl;
         try {
           loadedImg = await new Promise<HTMLImageElement>((resolve, reject) => {
             const img = new Image();
             img.crossOrigin = 'anonymous';
             img.onload = () => resolve(img);
             img.onerror = (e) => reject(e);
-            img.src = photoUrl;
+            img.src = exportPhotoSrc;
           });
         } catch (e) {
           console.warn('Could not preload catch photo for canvas export:', e);

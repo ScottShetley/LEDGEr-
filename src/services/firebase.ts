@@ -456,7 +456,12 @@ export async function uploadCatchToFirestore(userId: string, catchLog: CatchLog)
     photoRotation: catchLog.photoRotation || 0,
     title: catchLog.title || '',
     environmentalSnapshot: cleanEnvSnapshot,
-    updatedAt: new Date().toISOString(),
+    updatedAt:
+      typeof catchLog.updatedAt === 'string' && catchLog.updatedAt.trim()
+        ? catchLog.updatedAt
+        : typeof catchLog.updatedAt === 'number' && !isNaN(catchLog.updatedAt)
+        ? new Date(catchLog.updatedAt).toISOString()
+        : new Date().toISOString(),
   };
 
   // Strip any accidental undefined values
@@ -484,11 +489,18 @@ export async function uploadCatchToFirestore(userId: string, catchLog: CatchLog)
 }
 
 /**
- * Fetch all cloud catches for user from Firestore
+ * Fetch all cloud catches for user from Firestore with authoritative-source metadata
+ * so callers never prune local catches on offline/quota-skipped empty results.
  */
-export async function fetchCatchesFromFirestore(userId: string): Promise<CatchLog[]> {
-  if (!db || isFirestoreQuotaExhausted()) {
-    return [];
+export async function fetchCatchesFromFirestoreWithMeta(
+  userId: string
+): Promise<{ catches: CatchLog[]; authoritative: boolean }> {
+  if (
+    !db ||
+    isFirestoreQuotaExhausted() ||
+    (typeof navigator !== 'undefined' && !navigator.onLine)
+  ) {
+    return { catches: [], authoritative: false };
   }
 
   const collRef = collection(db, 'users', userId, 'catches');
@@ -507,15 +519,24 @@ export async function fetchCatchesFromFirestore(userId: string): Promise<CatchLo
         isSynced: true,
       });
     });
-    return results;
+    const authoritative = !Boolean(snap.metadata?.fromCache);
+    return { catches: results, authoritative };
   } catch (err: any) {
     if (isQuotaExhaustedError(err)) {
       markFirestoreQuotaExhausted();
       disableFirestoreNetwork().catch(() => {});
-      return [];
+      return { catches: [], authoritative: false };
     }
     handleFirestoreError(err, OperationType.LIST, `users/${userId}/catches`);
   }
+}
+
+/**
+ * Fetch all cloud catches for user from Firestore
+ */
+export async function fetchCatchesFromFirestore(userId: string): Promise<CatchLog[]> {
+  const { catches } = await fetchCatchesFromFirestoreWithMeta(userId);
+  return catches;
 }
 
 /**
@@ -621,7 +642,7 @@ export async function deleteCatchFromFirestore(userId: string, catchId: string):
  */
 export function subscribeToUserCatches(
   userId: string,
-  onUpdate: (catches: CatchLog[]) => void,
+  onUpdate: (catches: CatchLog[], meta?: { fromCache: boolean }) => void,
   onError?: (err: Error) => void
 ): () => void {
   if (!db || isFirestoreQuotaExhausted()) {
@@ -640,7 +661,7 @@ export function subscribeToUserCatches(
           isSynced: true,
         });
       });
-      onUpdate(items);
+      onUpdate(items, { fromCache: snapshot.metadata.fromCache });
     },
     (err) => {
       if (isQuotaExhaustedError(err)) {
