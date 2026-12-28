@@ -8,6 +8,7 @@ import {
   deleteCatchFromIndexedDB,
   clearAllIndexedDB,
 } from './indexedDb';
+import { isDemoModeActive } from '../config/betaConfig';
 
 const STORAGE_KEY = 'bigguy_littleboat_catches_v1';
 const MODE_STORAGE_KEY = 'bigguy_littleboat_mode_v1';
@@ -37,6 +38,7 @@ export function getLastMapCamera(): LastKnownLocation | null {
 }
 
 export function saveLastMapCamera(lat: number, lon: number, zoom?: number): void {
+  if (isDemoModeActive()) return;
   if (typeof lat !== 'number' || typeof lon !== 'number' || isNaN(lat) || isNaN(lon)) return;
   try {
     const payload: LastKnownLocation = {
@@ -71,6 +73,7 @@ export function getLastKnownLocation(): LastKnownLocation | null {
 }
 
 export function saveLastKnownLocation(lat: number, lon: number, zoom?: number): void {
+  if (isDemoModeActive()) return;
   if (typeof lat !== 'number' || typeof lon !== 'number' || isNaN(lat) || isNaN(lon)) return;
   try {
     const payload: LastKnownLocation = {
@@ -141,6 +144,7 @@ export function clearLegacyLocalStorageCatches(): void {
 }
 
 export function saveCatches(catches: CatchLog[]): void {
+  if (isDemoModeActive()) return;
   // IndexedDB is the single local source of truth (avoids localStorage 5MB quota & main-thread lag)
   saveAllCatchesToIndexedDB(catches)
     .then(() => clearLegacyLocalStorageCatches())
@@ -150,6 +154,7 @@ export function saveCatches(catches: CatchLog[]): void {
 }
 
 export function addCatch(item: CatchLog, photoBlob?: Blob | null): CatchLog[] {
+  if (isDemoModeActive()) return [];
   const normalizedItem: CatchLog = {
     ...item,
     baitRig: item.baitRig ? normalizeBaitName(item.baitRig) : item.baitRig,
@@ -165,6 +170,7 @@ export async function updateCatch(
   updates: Partial<CatchLog>,
   photoBlob?: Blob | null
 ): Promise<CatchLog[]> {
+  if (isDemoModeActive()) return [];
   const sanitizedUpdates: Partial<CatchLog> = {
     ...updates,
     updatedAt: updates.updatedAt || new Date().toISOString(),
@@ -220,6 +226,7 @@ export async function updateCatch(
 }
 
 export async function deleteCatch(id: string): Promise<CatchLog[]> {
+  if (isDemoModeActive()) return [];
   await deleteCatchFromIndexedDB(id).catch((e) => {
     console.warn('Could not delete catch from IndexedDB:', e);
   });
@@ -228,6 +235,7 @@ export async function deleteCatch(id: string): Promise<CatchLog[]> {
 }
 
 export function clearAllCatches(): CatchLog[] {
+  if (isDemoModeActive()) return [];
   clearLegacyLocalStorageCatches();
   clearAllIndexedDB().catch(() => {});
   return [];
@@ -243,6 +251,7 @@ export function getFishingMode(): FishingMode {
 }
 
 export function saveFishingMode(mode: FishingMode): void {
+  if (isDemoModeActive()) return;
   try {
     localStorage.setItem(MODE_STORAGE_KEY, mode);
   } catch (err) {

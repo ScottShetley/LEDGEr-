@@ -10,13 +10,20 @@ import {
   CheckCircle2,
   ArrowRight,
   ShieldAlert,
+  Sun,
+  Cloud,
+  CloudRain,
 } from 'lucide-react';
-import { SolunarData } from '../types';
+import { EnvironmentalSnapshot, SolunarData } from '../types';
+import { getSolarSkyState } from '../utils/solunar';
 
 interface MoonCycleModalProps {
   isOpen: boolean;
   onClose: () => void;
   solunar: SolunarData;
+  weather?: EnvironmentalSnapshot | null;
+  lat?: number | null;
+  lon?: number | null;
 }
 
 interface PhaseDetail {
@@ -213,7 +220,11 @@ export const MoonCycleModal: React.FC<MoonCycleModalProps> = ({
   isOpen,
   onClose,
   solunar,
+  weather,
+  lat,
+  lon,
 }) => {
+  const solarSky = getSolarSkyState(new Date(), lat ?? 32.461, lon ?? -84.9877);
   const currentPhaseId = matchCurrentPhaseId(
     solunar.moonPhaseName,
     solunar.moonIlluminationPercent
@@ -299,6 +310,55 @@ export const MoonCycleModal: React.FC<MoonCycleModalProps> = ({
           ref={scrollContainerRef}
           className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6 text-slate-200 text-sm font-sans"
         >
+          {/* Live Sky Weather & Timezone-Safe Sun Countdown Strip */}
+          <div className="p-3.5 sm:p-4 rounded-xl bg-slate-950/80 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0">
+                {weather?.weatherCondition === 'rain' || weather?.weatherCondition === 'storm' ? (
+                  <CloudRain className="w-4 h-4 text-cyan-400" />
+                ) : weather?.weatherCondition === 'overcast' || weather?.weatherCondition === 'partly_cloudy' ? (
+                  <Cloud className="w-4 h-4 text-slate-300" />
+                ) : (
+                  <Sun className="w-4 h-4 text-amber-400" />
+                )}
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-bold text-white">
+                  <span>{weather?.weatherLabel || 'Clear Sky'}</span>
+                  {typeof weather?.cloudCoverPercent === 'number' && (
+                    <>
+                      <span className="text-slate-600">·</span>
+                      <span className="text-slate-300 font-mono tabular-nums">
+                        {weather.cloudCoverPercent}% Clouds
+                      </span>
+                    </>
+                  )}
+                  <span className="text-slate-600">·</span>
+                  <span className="text-amber-300 font-mono tabular-nums">{solarSky.nextEventLabel}</span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Sky arc & solunar bite windows track your GPS coordinates in UTC — immune to border-river timezone flips.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums text-slate-300 shrink-0 border-t sm:border-t-0 pt-2 sm:pt-0 border-slate-800">
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase">Sunrise</span>
+                <span className="font-bold text-white">
+                  {solarSky.sunriseLocal} <span className="text-slate-400">{solarSky.timezoneAbbr}</span>
+                </span>
+              </div>
+              <div className="h-6 w-px bg-slate-800" />
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase">Sunset</span>
+                <span className="font-bold text-white">
+                  {solarSky.sunsetLocal} <span className="text-slate-400">{solarSky.timezoneAbbr}</span>
+                </span>
+              </div>
+            </div>
+          </div>
+
           {/* Current Live Status Banner */}
           <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-indigo-950/80 via-slate-900 to-indigo-950/60 border border-indigo-500/40 shadow-lg relative overflow-hidden">
             <div className="absolute top-0 right-0 w-48 h-48 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />

@@ -61,3 +61,6 @@
   - [ ] Link Privacy Policy URL: `https://ledgerfishing.com/privacy`.
   - [ ] Complete Content Rating Questionnaire (Everyone / Fishing / Sports).
   - [ ] Submit for Google Play review.
+- [ ] **Firebase App Check Enforcement (1–2 days after verifying live traffic)**:
+  - Check Firebase Console → **App Check → APIs** (`irontrack-506516`) to confirm `ledgerfishing.com` traffic shows as **Verified** (Fraud Defense key `6LfjIjUu...`) before turning on enforcement for Auth, Firestore, and Storage.
+

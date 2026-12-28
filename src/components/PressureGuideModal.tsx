@@ -16,7 +16,7 @@ import {
 import { EnvironmentalSnapshot } from '../types';
 import {
   FishingBarometerDial,
-  getDialConditionRating,
+  getCatfishPressureVerdict,
 } from './FishingBarometerDial';
 
 interface PressureGuideModalProps {
@@ -184,7 +184,10 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
       : 'steady'
     : liveTrend;
 
-  const dialCondition = getDialConditionRating(livePressure);
+  const verdict = useMemo(
+    () => getCatfishPressureVerdict(livePressure, displayTrend),
+    [livePressure, displayTrend]
+  );
 
   // Determine current active catfish zone
   const activeZone = useMemo(() => {
@@ -249,7 +252,7 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
                 Fishing Barometer &amp; Pressure Guide
               </h2>
               <p className="text-xs text-slate-400 mt-0.5 truncate">
-                Analog pressure dial · 3-hour trend tracking · Catfish bite timing
+                Dynamic catfish pressure dial · 3-hour trend tracking · Bite timing
               </p>
             </div>
           </div>
@@ -301,17 +304,13 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
                       Live Station Barometer
                     </span>
                     <span className="font-mono text-slate-400">
-                      Dial Zone:{' '}
-                      <strong
-                        className={
-                          dialCondition === 'GREAT'
-                            ? 'text-sky-400'
-                            : dialCondition === 'GOOD'
-                            ? 'text-blue-400'
-                            : 'text-slate-300'
-                        }
-                      >
-                        {dialCondition}
+                      Dynamic Zones ·{' '}
+                      <strong className={verdict.trendTextClass}>
+                        {displayTrend === 'falling'
+                          ? 'Falling'
+                          : displayTrend === 'rising'
+                          ? 'Rising'
+                          : 'Steady'}
                       </strong>
                     </span>
                   </div>
@@ -332,19 +331,19 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
 
                     <div className="flex items-center gap-1.5 font-mono text-xs font-semibold">
                       {displayTrend === 'rising' && (
-                        <span className="inline-flex items-center text-emerald-400">
+                        <span className={`inline-flex items-center ${verdict.trendTextClass}`}>
                           <TrendingUp className="w-4 h-4 mr-1" />
                           Rising ({signedDeltaLabel})
                         </span>
                       )}
                       {displayTrend === 'falling' && (
-                        <span className="inline-flex items-center text-rose-400">
+                        <span className={`inline-flex items-center ${verdict.trendTextClass}`}>
                           <TrendingDown className="w-4 h-4 mr-1" />
                           Falling ({signedDeltaLabel})
                         </span>
                       )}
                       {displayTrend === 'steady' && (
-                        <span className="inline-flex items-center text-slate-300">
+                        <span className={`inline-flex items-center ${verdict.trendTextClass}`}>
                           <Minus className="w-4 h-4 mr-1" />
                           Steady ({signedDeltaLabel})
                         </span>
@@ -433,7 +432,7 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
                 <span>Good Bite Times vs Bad Bite Times Breakdown</span>
               </h3>
               <span className="text-[11px] text-slate-400">
-                Catfish peak on pre-front drops (&ldquo;Falling: Good at first&rdquo;) before post-front lockdown
+                Catfish peak on pre-front drops (Prime) before post-front high-pressure lockdown (Tough)
               </span>
             </div>
 

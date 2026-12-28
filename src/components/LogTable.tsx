@@ -37,6 +37,8 @@ interface LogTableProps {
   onCenterOnMap: (lat: number, lon: number) => void;
   onDeleteCatch: (id: string) => void;
   onOpenTrophyCard?: (log: CatchLog) => void;
+  isDemoMode?: boolean;
+  onDemoIntercept?: (action: string) => void;
 }
 
 interface DeckCarouselViewProps {
@@ -699,6 +701,8 @@ export const LogTable: React.FC<LogTableProps> = ({
   onCenterOnMap,
   onDeleteCatch,
   onOpenTrophyCard,
+  isDemoMode = false,
+  onDemoIntercept,
 }) => {
   // View mode layout: 'table' vs 'deck' (3D flippable carousel)
   const [viewLayout, setViewLayout] = useState<'table' | 'deck'>('table');
@@ -808,7 +812,13 @@ export const LogTable: React.FC<LogTableProps> = ({
 
           <button
             type="button"
-            onClick={() => exportCatchesToCsv(catches)}
+            onClick={() => {
+              if (isDemoMode) {
+                onDemoIntercept?.('Export CSV');
+                return;
+              }
+              exportCatchesToCsv(catches);
+            }}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-400 border border-slate-700 font-mono font-bold text-xs transition shadow cursor-pointer active:scale-95"
           >
             <Download className="w-4 h-4" />
@@ -817,7 +827,13 @@ export const LogTable: React.FC<LogTableProps> = ({
 
           <button
             type="button"
-            onClick={() => exportCatchesToJson(catches)}
+            onClick={() => {
+              if (isDemoMode) {
+                onDemoIntercept?.('Backup JSON');
+                return;
+              }
+              exportCatchesToJson(catches);
+            }}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-400 border border-slate-700 font-mono font-bold text-xs transition shadow cursor-pointer active:scale-95"
           >
             <Download className="w-4 h-4" />
@@ -1045,6 +1061,10 @@ export const LogTable: React.FC<LogTableProps> = ({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
+                            if (isDemoMode) {
+                              onDemoIntercept?.('Delete Catch');
+                              return;
+                            }
                             setConfirmDeleteId(log.id);
                           }}
                           className="flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-500/30 text-xs font-bold transition shadow"
@@ -1267,6 +1287,10 @@ export const LogTable: React.FC<LogTableProps> = ({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
+                                  if (isDemoMode) {
+                                    onDemoIntercept?.('Delete Catch');
+                                    return;
+                                  }
                                   setConfirmDeleteId(log.id);
                                 }}
                                 title="Delete record"

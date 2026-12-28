@@ -223,6 +223,154 @@ export function calculateSunTimes(
   };
 }
 
+export function getLocalTimezoneAbbr(date: Date = new Date()): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' }).formatToParts(date);
+    const tz = parts.find((p) => p.type === 'timeZoneName')?.value;
+    if (tz) return tz;
+  } catch {
+    // ignore
+  }
+  const offsetMin = -date.getTimezoneOffset();
+  if (offsetMin === -300) return 'EST';
+  if (offsetMin === -240) return 'EDT';
+  if (offsetMin === -360) return 'CST';
+  if (offsetMin === -300) return 'CDT';
+  return 'LOCAL';
+}
+
+export interface SolarSkyState {
+  isDaytime: boolean;
+  /** 0.0 = left horizon (sunrise by day, sunset by night), 0.5 = zenith, 1.0 = right horizon */
+  progress: number;
+  phase: 'dawn' | 'day' | 'dusk' | 'night';
+  minutesUntilTransition: number;
+  nextEventLabel: string;
+  sunriseLocal: string;
+  sunsetLocal: string;
+  solarNoonLocal: string;
+  timezoneAbbr: string;
+}
+
+/**
+ * Pure GPS + UTC solar sky position calculator.
+ * Immune to cell-tower timezone flips on state-border rivers (e.g., Chattahoochee EST/CST).
+ */
+export function getSolarSkyState(
+  date: Date = new Date(),
+  lat: number = 32.461,
+  lon: number = -84.9877
+): SolarSkyState {
+  const jd = toJulianDay(date);
+  const T = (jd - 2451545.0) / 36525;
+
+  const L0 = normalizeDeg(280.46646 + 36000.76983 * T + 0.0003032 * T * T);
+  const M = normalizeDeg(357.52911 + 35999.05029 * T - 0.0001537 * T * T);
+  const e = 0.016708634 - 0.000042037 * T - 0.0000001267 * T * T;
+
+  const C =
+    (1.914602 - 0.004817 * T - 0.000014 * T * T) * Math.sin(toRad(M)) +
+    (0.019993 - 0.000101 * T) * Math.sin(toRad(2 * M)) +
+    0.000289 * Math.sin(toRad(3 * M));
+
+  const sunTrueLong = L0 + C;
+  const omega = 125.04 - 1934.136 * T;
+  const lambda = sunTrueLong - 0.00569 - 0.00478 * Math.sin(toRad(omega));
+
+  const eps0 =
+    23 +
+    (26 +
+      (21.448 - 46.815 * T - 0.00059 * T * T + 0.001813 * T * T * T) / 60) /
+      60;
+  const eps = eps0 + 0.00256 * Math.cos(toRad(omega));
+
+  const deltaRad = Math.asin(Math.sin(toRad(eps)) * Math.sin(toRad(lambda)));
+  const y = Math.tan(toRad(eps) / 2) * Math.tan(toRad(eps) / 2);
+  const eotMinutes =
+    4 *
+    ((y * Math.sin(2 * toRad(L0)) -
+      2 * e * Math.sin(toRad(M)) +
+      4 * e * y * Math.sin(toRad(M)) * Math.cos(toRad(2 * L0)) -
+      0.5 * y * y * Math.sin(4 * toRad(L0)) -
+      1.25 * e * e * Math.sin(2 * toRad(M))) *
+      180 /
+      Math.PI);
+
+  const zenithDeg = 90.833;
+  const cosH0 = Math.max(
+    -1,
+    Math.min(
+      1,
+      (Math.cos(toRad(zenithDeg)) - Math.sin(toRad(lat)) * Math.sin(deltaRad)) /
+        (Math.cos(toRad(lat)) * Math.cos(deltaRad))
+    )
+  );
+
+  const H0Minutes = ((Math.acos(cosH0) * 180) / Math.PI) * 4;
+  const solarNoonUTC = 720 - 4 * lon - eotMinutes;
+  const sunriseUTC = solarNoonUTC - H0Minutes;
+  const sunsetUTC = solarNoonUTC + H0Minutes;
+
+  // Compare current UTC minute-of-day against solarNoonUTC (wrapping safely around UTC midnight for US longitudes!)
+  const rawNowUTC = date.getUTCHours() * 60 + date.getUTCMinutes() + date.getUTCSeconds() / 60;
+  let nowAligned = rawNowUTC;
+  while (nowAligned - solarNoonUTC > 720) nowAligned -= 1440;
+  while (nowAligned - solarNoonUTC < -720) nowAligned += 1440;
+
+  const dayDuration = Math.max(60, sunsetUTC - sunriseUTC);
+  const nightDuration = Math.max(60, 1440 - dayDuration);
+
+  const isDaytime = nowAligned >= sunriseUTC && nowAligned <= sunsetUTC;
+  let progress = 0.5;
+  let minutesUntilTransition = 0;
+  let phase: 'dawn' | 'day' | 'dusk' | 'night' = 'day';
+
+  if (isDaytime) {
+    progress = Math.max(0, Math.min(1, (nowAligned - sunriseUTC) / dayDuration));
+    const sinceSunrise = nowAligned - sunriseUTC;
+    const untilSunset = sunsetUTC - nowAligned;
+    minutesUntilTransition = Math.max(0, Math.round(untilSunset));
+    if (sinceSunrise <= 55) phase = 'dawn';
+    else if (untilSunset <= 55) phase = 'dusk';
+    else phase = 'day';
+  } else {
+    let sinceSunset = nowAligned - sunsetUTC;
+    if (sinceSunset < 0) sinceSunset += 1440;
+    progress = Math.max(0, Math.min(1, sinceSunset / nightDuration));
+    const untilSunrise = Math.max(0, nightDuration - sinceSunset);
+    minutesUntilTransition = Math.round(untilSunrise);
+    if (untilSunrise <= 35) phase = 'dawn';
+    else if (sinceSunset <= 35) phase = 'dusk';
+    else phase = 'night';
+  }
+
+  const formatCountdown = (mins: number) => {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    if (h <= 0) return `${m}m`;
+    return `${h}h ${m}m`;
+  };
+
+  const nextEventLabel = isDaytime
+    ? `Sunset in ${formatCountdown(minutesUntilTransition)}`
+    : `Sunrise in ${formatCountdown(minutesUntilTransition)}`;
+
+  const tzOffsetMin = -date.getTimezoneOffset();
+  const timezoneAbbr = getLocalTimezoneAbbr(date);
+
+  return {
+    isDaytime,
+    progress,
+    phase,
+    minutesUntilTransition,
+    nextEventLabel,
+    sunriseLocal: formatMinutesToTime(sunriseUTC + tzOffsetMin),
+    sunsetLocal: formatMinutesToTime(sunsetUTC + tzOffsetMin),
+    solarNoonLocal: formatMinutesToTime(solarNoonUTC + tzOffsetMin),
+    timezoneAbbr,
+  };
+}
+
 export function calculateSolunar(date: Date = new Date(), lat: number = 33.749, lon: number = -84.388): SolunarData {
   const moonInfo = getMoonPhase(date);
   

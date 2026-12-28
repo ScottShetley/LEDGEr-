@@ -1,4 +1,5 @@
 import { BankedMapInfo, BankingProgress, GpsChangeStatus } from '../types';
+import { isDemoModeActive } from '../config/betaConfig';
 
 const MAP_CACHE_NAME = 'bigguy-map-tiles-v1';
 const METADATA_KEY = 'bigguy_banked_map_v1';
@@ -110,7 +111,7 @@ class OfflineMapService {
   }
 
   public saveBankedInfo(info: Partial<BankedMapInfo>): void {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || isDemoModeActive()) return;
     try {
       const current = this.getBankedInfo();
       const updated: BankedMapInfo = { ...current, ...info };
@@ -125,6 +126,7 @@ class OfflineMapService {
   }
 
   public setAutoBankEnabled(enabled: boolean): void {
+    if (isDemoModeActive()) return;
     this.saveBankedInfo({ autoBankEnabled: enabled });
   }
 
@@ -239,7 +241,7 @@ class OfflineMapService {
    * Checks if GPS has changed since last time: if it's the same, it skips banking completely!
    */
   public async checkAndAutoBank(currentLat: number, currentLon: number): Promise<boolean> {
-    if (!navigator.onLine || this.isBanking) return false;
+    if (isDemoModeActive() || !navigator.onLine || this.isBanking) return false;
 
     const info = this.getBankedInfo();
     if (!info.autoBankEnabled) return false;
@@ -271,6 +273,7 @@ class OfflineMapService {
    * it skips re-downloading to save bandwidth and device storage.
    */
   public async bank50MileRadius(centerLat: number, centerLon: number, force: boolean = false): Promise<boolean> {
+    if (isDemoModeActive()) return false;
     if (typeof window === 'undefined' || !('caches' in window)) {
       console.warn('CacheStorage is not supported in this browser.');
       return false;
@@ -472,7 +475,7 @@ class OfflineMapService {
   }
 
   public async clearBankedTiles(): Promise<void> {
-    if (typeof window === 'undefined' || !('caches' in window)) return;
+    if (isDemoModeActive() || typeof window === 'undefined' || !('caches' in window)) return;
     try {
       await caches.delete(MAP_CACHE_NAME);
       this.saveBankedInfo({

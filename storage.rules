@@ -1,7 +1,9 @@
 rules_version = '2';
 
-// Hardened Firebase Cloud Storage rules for LEDGEr catch photos.
-// Deploy via Firebase Console -> Storage -> Rules (or Firebase CLI).
+// Hardened Firebase Cloud Storage rules for LEDGEr Closed Beta (Option 1: Owner-Isolated) & Public Demo.
+// Deploy once via Firebase Console -> Storage -> Rules (or Firebase CLI: firebase deploy --only storage).
+// Live beta invite access is enforced at the app gate and Firestore rules; Storage strictly isolates
+// each verified user to their own folder with 2MB image-only bounds, while demo-photos stays admin-only.
 service firebase.storage {
   match /b/{bucket}/o {
     // Global default-deny safety net
@@ -9,15 +11,38 @@ service firebase.storage {
       allow read, write: if false;
     }
 
-    // Private per-user catch photos: users/{userId}/catches/{fileName}
+    function isVerifiedUser() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+
+    // Admin allowed to publish / clean up read-only public demo photos
+    function isDemoAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email.lower() == 'davidscottshetley@gmail.com';
+    }
+
+    // Private per-user catch photos: strictly isolated to the verified authenticated owner
     match /users/{userId}/catches/{fileName} {
-      allow read: if request.auth != null && request.auth.uid == userId;
-      allow write: if request.auth != null
+      allow read: if isVerifiedUser() && request.auth.uid == userId;
+      allow write: if isVerifiedUser()
         && request.auth.uid == userId
         && request.resource != null
         && request.resource.size <= 2 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
-      allow delete: if request.auth != null && request.auth.uid == userId;
+      allow delete: if isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    // Public read-only demo catch photos: readable by unauthenticated visitors,
+    // writable/deletable solely by the verified Closed Beta admin
+    match /demo-photos/{fileName} {
+      allow get, list: if true;
+      allow write: if isDemoAdmin()
+        && request.resource != null
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if isDemoAdmin();
     }
   }
 }

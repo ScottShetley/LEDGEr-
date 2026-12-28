@@ -52,6 +52,8 @@ interface TrophyCardModalProps {
       syncedAt?: number;
     }
   ) => void;
+  isDemoMode?: boolean;
+  onDemoIntercept?: (action: string) => void;
 }
 
 export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
@@ -60,6 +62,8 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
   catchLog,
   allCatches,
   onUpdatePhoto,
+  isDemoMode = false,
+  onDemoIntercept,
 }) => {
   // Build deck from all catches or fallback to single catch
   const deck = useMemo(() => {
@@ -232,7 +236,7 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
     photoUrl?: string;
     photoBlob?: Blob;
   }) => {
-    if (!currentCatch) return;
+    if (isDemoMode || !currentCatch) return;
     const nextPhotoUrl = updates.photoUrl !== undefined ? updates.photoUrl : photoUrl;
     const nextRot = updates.photoRotation !== undefined ? updates.photoRotation : photoRotation;
 
@@ -318,6 +322,10 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
 
   // Request AI Quote generation from backend
   const handleGenerateAiQuote = async () => {
+    if (isDemoMode) {
+      onDemoIntercept?.('Generate AI Trophy Quote');
+      return;
+    }
     setIsGeneratingQuote(true);
     try {
       const res = await fetch('/api/generate-quote', {
@@ -1233,6 +1241,10 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    if (isDemoMode) {
+                      onDemoIntercept?.('Change Trophy Photo');
+                      return;
+                    }
                     if (fileInputRef.current) {
                       fileInputRef.current.value = '';
                       fileInputRef.current.click();
@@ -1250,6 +1262,10 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
                       type="button"
                       title="Rotate photo 90 degrees clockwise"
                       onClick={() => {
+                        if (isDemoMode) {
+                          onDemoIntercept?.('Rotate Trophy Photo');
+                          return;
+                        }
                         const nextRot = (photoRotation + 90) % 360;
                         setPhotoRotation(nextRot);
                         persistFraming({ photoRotation: nextRot });
@@ -1263,6 +1279,10 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        if (isDemoMode) {
+                          onDemoIntercept?.('Remove Trophy Photo');
+                          return;
+                        }
                         setPhotoUrl('');
                         setPhotoRotation(0);
                         persistFraming({ photoUrl: '', photoRotation: 0 });
@@ -1405,7 +1425,13 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
               <button
                 type="button"
                 id="native-share-social-btn"
-                onClick={handleNativeShare}
+                onClick={() => {
+                  if (isDemoMode) {
+                    onDemoIntercept?.('Export & Share Trophy Card');
+                    return;
+                  }
+                  handleNativeShare();
+                }}
                 disabled={isExporting}
                 className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-400 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-mono text-xs font-black uppercase tracking-wider transition flex items-center justify-center gap-2 shadow-lg cursor-pointer"
               >
@@ -1417,7 +1443,13 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
                 <button
                   type="button"
                   id="export-front-card-btn"
-                  onClick={() => exportCardAsPng('front')}
+                  onClick={() => {
+                    if (isDemoMode) {
+                      onDemoIntercept?.('Export Trophy Card PNG');
+                      return;
+                    }
+                    exportCardAsPng('front');
+                  }}
                   disabled={isExporting}
                   className="py-2 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-mono text-xs font-bold border border-slate-700 transition flex items-center justify-center gap-1 cursor-pointer"
                 >
@@ -1428,7 +1460,13 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
                 <button
                   type="button"
                   id="export-back-card-btn"
-                  onClick={() => exportCardAsPng('back')}
+                  onClick={() => {
+                    if (isDemoMode) {
+                      onDemoIntercept?.('Export Trophy Card PNG');
+                      return;
+                    }
+                    exportCardAsPng('back');
+                  }}
                   disabled={isExporting}
                   className="py-2 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-mono text-xs font-bold border border-slate-700 transition flex items-center justify-center gap-1 cursor-pointer"
                 >
@@ -1439,7 +1477,13 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
                 <button
                   type="button"
                   id="export-both-carousel-btn"
-                  onClick={() => exportCardAsPng('both')}
+                  onClick={() => {
+                    if (isDemoMode) {
+                      onDemoIntercept?.('Export Trophy Card Pack');
+                      return;
+                    }
+                    exportCardAsPng('both');
+                  }}
                   disabled={isExporting}
                   className="py-2 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-mono text-xs font-black transition flex items-center justify-center gap-1 shadow cursor-pointer"
                 >

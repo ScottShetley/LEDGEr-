@@ -78,8 +78,49 @@ export interface SolunarData {
   solarNoonTime?: string;
 }
 
+export type SkyWeatherCondition =
+  | 'clear'
+  | 'partly_cloudy'
+  | 'overcast'
+  | 'rain'
+  | 'storm'
+  | 'snow';
+
+export type RiverFlowTrend = 'rising' | 'falling' | 'steady';
+export type RiverFlowLevel = 'low' | 'normal' | 'pushing' | 'high';
+
+export interface UsgsGaugeSummary {
+  siteId: string;
+  siteName: string;
+  lat: number;
+  lon: number;
+  distanceMiles: number;
+  bearingCompass: string;
+  flowCfs?: number;
+  flow6hAgoCfs?: number;
+  flowChangePercent?: number;
+  stageFt?: number;
+  stage6hAgoFt?: number;
+  stageDeltaFt?: number;
+  waterTempF?: number;
+  trend: RiverFlowTrend;
+  level: RiverFlowLevel;
+  plainLabel: string;
+  updatedAt?: string;
+  isHomeWaters?: boolean;
+}
+
+export interface HomeWatersGaugeConfig {
+  siteId: string;
+  siteName: string;
+  lat: number;
+  lon: number;
+  alwaysUse?: boolean;
+}
+
 export interface EnvironmentalSnapshot {
   airTempF?: number;
+  waterTempF?: number;
   pressureInHg?: number;
   pressureHpa?: number;
   pressure3hAgoInHg?: number;
@@ -89,10 +130,24 @@ export interface EnvironmentalSnapshot {
   windDirectionCompass?: string;
   humidityPercent?: number;
   cloudCoverPercent?: number;
+  weatherCode?: number;
+  weatherCondition?: SkyWeatherCondition;
+  weatherLabel?: string;
+  precipitationIn?: number;
   usgsFlowCfs?: number;
   usgsStageFt?: number;
+  usgsStageDeltaFt?: number;
+  usgsFlowChangePercent?: number;
+  usgsFlowTrend?: RiverFlowTrend;
+  usgsFlowLevel?: RiverFlowLevel;
+  usgsFlowPlainLabel?: string;
   usgsSiteName?: string;
   usgsSiteId?: string;
+  usgsDistanceMiles?: number;
+  usgsBearingCompass?: string;
+  usgsIsHomeWaters?: boolean;
+  usgsHomeWatersGauge?: UsgsGaugeSummary | null;
+  usgsNearbyGauges?: UsgsGaugeSummary[];
   solunarRating?: SolunarPeriodType;
   moonPhaseName?: string;
   moonIlluminationPercent?: number;
@@ -161,8 +216,13 @@ export interface MapFilterState {
   baitType: string[];
   mode: 'all' | 'boat' | 'bank';
   dateRange: 'all' | 'today' | '7days' | '30days' | 'thisYear';
+  month?: number | null; // 0-11 (Jan-Dec)
+  year?: number | null;
   minWeightLbs: number;
   searchQuery: string;
+  minSpotFish?: number; // 0 = all, 2, 3, 5+
+  multiDaySpotsOnly?: boolean;
+  spotRadiusYards?: 50 | 100 | 250;
 }
 
 export interface LiveGpsState {

@@ -47,6 +47,8 @@ interface CatchDetailModalProps {
   onRepositionOnMap?: (catchLog: CatchLog) => void;
   onOpenTrophyCard?: (catchLog: CatchLog) => void;
   onLogAnother?: (catchLog: CatchLog) => void;
+  isDemoMode?: boolean;
+  onDemoIntercept?: (action: string) => void;
 }
 
 const CATFISH_SPECIES: SpeciesCategory[] = [
@@ -124,6 +126,8 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
   onRepositionOnMap,
   onOpenTrophyCard,
   onLogAnother,
+  isDemoMode = false,
+  onDemoIntercept,
 }) => {
   // Per-section edit toggles
   const [isEditingIdentity, setIsEditingIdentity] = useState(false);
@@ -243,6 +247,10 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
   const env = catchLog.environmentalSnapshot;
 
   const openIdentityEditor = () => {
+    if (isDemoMode) {
+      onDemoIntercept?.('Edit Catch Details');
+      return;
+    }
     setEditSpecies(catchLog.species);
     setEditMode(catchLog.mode);
     setEditDateTime(toLocalDateTimeInputValue(catchLog.timestamp));
@@ -269,6 +277,10 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
   };
 
   const openTacticsEditor = () => {
+    if (isDemoMode) {
+      onDemoIntercept?.('Edit Tactical Setup');
+      return;
+    }
     const isPresetBait = CATFISH_BAIT_OPTIONS.includes(catchLog.baitRig as BaitRigType) && catchLog.baitRig !== 'Custom';
     if (isPresetBait) {
       setEditBaitRig(catchLog.baitRig);
@@ -308,6 +320,10 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
   };
 
   const openNotesEditor = () => {
+    if (isDemoMode) {
+      onDemoIntercept?.('Edit Field Notes');
+      return;
+    }
     setEditNotes(catchLog.notes || '');
     setIsEditingNotes(true);
   };
@@ -356,12 +372,20 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
   };
 
   const handleRotatePhoto = () => {
+    if (isDemoMode) {
+      onDemoIntercept?.('Rotate Catch Photo');
+      return;
+    }
     const nextRotation = ((catchLog.photoRotation || 0) + 90) % 360;
     onUpdate(catchLog.id, { photoRotation: nextRotation });
     showToastMessage(`Photo rotated to ${nextRotation}°`);
   };
 
   const handleRemovePhoto = () => {
+    if (isDemoMode) {
+      onDemoIntercept?.('Remove Catch Photo');
+      return;
+    }
     setDisplayPhotoUrl(undefined);
     setConfirmRemovePhoto(false);
     offlineSyncService.deleteCatchPhotoFromCloud(catchLog.id).catch(() => {});
@@ -712,7 +736,13 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => photoInputRef.current?.click()}
+                    onClick={() => {
+                      if (isDemoMode) {
+                        onDemoIntercept?.('Replace Catch Photo');
+                        return;
+                      }
+                      photoInputRef.current?.click();
+                    }}
                     disabled={isProcessingPhoto}
                     className="px-2 py-1.5 rounded-lg bg-slate-950/85 hover:bg-slate-800 text-amber-300 border border-slate-700 backdrop-blur-sm transition flex items-center gap-1 text-[10px] font-bold uppercase cursor-pointer"
                     title="Replace catch photo"
@@ -726,7 +756,13 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setConfirmRemovePhoto(true)}
+                    onClick={() => {
+                      if (isDemoMode) {
+                        onDemoIntercept?.('Remove Catch Photo');
+                        return;
+                      }
+                      setConfirmRemovePhoto(true);
+                    }}
                     className="p-1.5 rounded-lg bg-slate-950/85 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/40 backdrop-blur-sm transition cursor-pointer"
                     title="Remove photo"
                   >
@@ -794,7 +830,13 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
               <div className="flex items-center gap-2 ml-auto">
                 <button
                   type="button"
-                  onClick={() => photoInputRef.current?.click()}
+                  onClick={() => {
+                    if (isDemoMode) {
+                      onDemoIntercept?.('Add Catch Photo');
+                      return;
+                    }
+                    photoInputRef.current?.click();
+                  }}
                   disabled={isProcessingPhoto}
                   className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 font-bold text-xs font-mono flex items-center gap-1.5 cursor-pointer"
                 >
@@ -1192,6 +1234,10 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
                     type="button"
                     id="catch-detail-move-pin-map-btn"
                     onClick={() => {
+                      if (isDemoMode) {
+                        onDemoIntercept?.('Move Pin on Map');
+                        return;
+                      }
                       onRepositionOnMap(catchLog);
                       onClose();
                     }}
@@ -1206,6 +1252,10 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    if (isDemoMode) {
+                      onDemoIntercept?.('Edit GPS Coordinates');
+                      return;
+                    }
                     if (!isEditingCoords) {
                       setEditLat(catchLog.lat);
                       setEditLon(catchLog.lon);
@@ -1239,6 +1289,10 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      if (isDemoMode) {
+                        onDemoIntercept?.('Log Catch at Waypoint');
+                        return;
+                      }
                       onLogAnother(catchLog);
                       onClose();
                     }}
@@ -1370,7 +1424,13 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setShowConfirmDelete(true)}
+                  onClick={() => {
+                    if (isDemoMode) {
+                      onDemoIntercept?.('Delete Catch');
+                      return;
+                    }
+                    setShowConfirmDelete(true);
+                  }}
                   className="px-2.5 sm:px-3 py-2 rounded-lg text-rose-400 hover:text-white hover:bg-rose-600 border border-rose-500/30 transition flex items-center gap-1.5 text-xs font-mono font-bold cursor-pointer"
                   title="Delete catch"
                 >
@@ -1384,6 +1444,10 @@ export const CatchDetailModal: React.FC<CatchDetailModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      if (isDemoMode) {
+                        onDemoIntercept?.('Log Catch at Waypoint');
+                        return;
+                      }
                       onLogAnother(catchLog);
                       onClose();
                     }}

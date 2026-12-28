@@ -26,6 +26,11 @@ import {
   Radio,
   Flame,
   ArrowLeft,
+  Calendar,
+  Award,
+  Sparkles,
+  Waves,
+  Thermometer,
 } from 'lucide-react';
 import { CatchLog, LiveGpsState, MapFilterState, BankedMapInfo, BankingProgress } from '../types';
 import { offlineMapService, haversineDistanceMiles } from '../services/offlineMapService';
@@ -36,6 +41,15 @@ import {
   saveLastMapCamera,
 } from '../utils/storage';
 import { HeatmapOverlay, HeatPoint } from '../utils/heatmapOverlay';
+import {
+  ProvenSpot,
+  SpotRadiusYards,
+  DEFAULT_SPOT_RADIUS_YARDS,
+  groupCatchesIntoSpots,
+  filterProvenSpots,
+  getShortSpeciesLabel,
+  formatFlowBadge,
+} from '../utils/spotGrouping';
 
 export interface MapLocationPickerState {
   mode: 'reposition_catch' | 'pick_for_new_catch';
@@ -54,7 +68,7 @@ interface MapViewProps {
   onDropPin: (coords?: { lat: number; lon: number }) => void;
   filterState: MapFilterState;
   onUpdateFilters: (filters: Partial<MapFilterState>) => void;
-  focusTarget?: { lat: number; lon: number; zoom?: number; timestamp?: number } | null;
+  focusTarget?: { lat: number; lon: number; zoom?: number; timestamp?: number; spotId?: string } | null;
   onClearFocusTarget?: () => void;
   isVisible?: boolean;
   isAnyModalOpen?: boolean;
@@ -69,6 +83,8 @@ interface MapViewProps {
   setShowFilterDrawer: React.Dispatch<React.SetStateAction<boolean>>;
   showOfflineMapCard: boolean;
   setShowOfflineMapCard: React.Dispatch<React.SetStateAction<boolean>>;
+  isDemoMode?: boolean;
+  onDemoIntercept?: (action: string) => void;
 }
 
 interface ClusterGroup {
@@ -102,6 +118,8 @@ export const MapView: React.FC<MapViewProps> = ({
   setShowFilterDrawer,
   showOfflineMapCard,
   setShowOfflineMapCard,
+  isDemoMode = false,
+  onDemoIntercept,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -110,14 +128,16 @@ export const MapView: React.FC<MapViewProps> = ({
   const userAccuracyCircleRef = useRef<L.Circle | null>(null);
   const activeTileLayerRef = useRef<L.TileLayer | null>(null);
   const hasAutoCenteredGpsRef = useRef(false);
+  const hasAutoFitDemoRef = useRef(false);
   const mapClickHandlerRef = useRef<(e: L.LeafletMouseEvent) => void>(() => {});
 
   const [currentZoom, setCurrentZoom] = useState(13);
-  const [mapType, setMapType] = useState<'satellite' | 'street' | 'dark' | 'topo' | 'esri'>('satellite');
+  const [mapType, setMapType] = useState<'satellite' | 'dark'>('satellite');
   const [showLayerMenu, setShowLayerMenu] = useState(false);
   const [showCrosshairs, setShowCrosshairs] = useState(false);
   const [centerCoords, setCenterCoords] = useState<{ lat: number; lon: number } | null>(null);
   const [activeCluster, setActiveCluster] = useState<ClusterGroup | null>(null);
+  const [activeProvenSpot, setActiveProvenSpot] = useState<ProvenSpot | null>(null);
   const [mapReady, setMapReady] = useState(false);
 
   // Catch GPS Heat Map Overlay Settings
@@ -249,8 +269,8 @@ export const MapView: React.FC<MapViewProps> = ({
     return '#94A3B8';
   };
 
-  // Filter catches according to filterState
-  const filteredCatches = useMemo(() => {
+  // Base catch filtering (mode, species, bait, weight, date, search)
+  const baseFilteredCatches = useMemo(() => {
     return catches.filter(c => {
       if (filterState.mode !== 'all' && c.mode !== filterState.mode) return false;
       if (filterState.species.length > 0 && !filterState.species.includes(c.species)) return false;
@@ -271,6 +291,16 @@ export const MapView: React.FC<MapViewProps> = ({
         }
       }
 
+      if (typeof filterState.month === 'number' || typeof filterState.year === 'number') {
+        const logDate = new Date(c.timestamp);
+        if (typeof filterState.month === 'number' && logDate.getMonth() !== filterState.month) {
+          return false;
+        }
+        if (typeof filterState.year === 'number' && logDate.getFullYear() !== filterState.year) {
+          return false;
+        }
+      }
+
       if (filterState.searchQuery) {
         const q = filterState.searchQuery.toLowerCase();
         const matchSpecies = c.species.toLowerCase().includes(q);
@@ -283,6 +313,44 @@ export const MapView: React.FC<MapViewProps> = ({
       return true;
     });
   }, [catches, filterState]);
+
+  // Fixed-radius Proven Spots grouping
+  const spotRadiusYards: SpotRadiusYards = filterState.spotRadiusYards ?? DEFAULT_SPOT_RADIUS_YARDS;
+  const minSpotFish = filterState.minSpotFish ?? 0;
+  const multiDaySpotsOnly = Boolean(filterState.multiDaySpotsOnly);
+  const isSpotFilterActive = minSpotFish >= 2 || multiDaySpotsOnly;
+
+  const allProvenSpots = useMemo(
+    () => groupCatchesIntoSpots(baseFilteredCatches, spotRadiusYards),
+    [baseFilteredCatches, spotRadiusYards]
+  );
+
+  const matchingProvenSpots = useMemo(
+    () =>
+      filterProvenSpots(allProvenSpots, {
+        minSpotFish,
+        multiDayOnly: multiDaySpotsOnly,
+      }),
+    [allProvenSpots, minSpotFish, multiDaySpotsOnly]
+  );
+
+  // Final active catches (when Proven Spots filter is active, restrict pins + heatmap to catches in matching spots)
+  const filteredCatches = useMemo(() => {
+    if (!isSpotFilterActive) return baseFilteredCatches;
+    return matchingProvenSpots.flatMap((spot) => spot.catches);
+  }, [isSpotFilterActive, baseFilteredCatches, matchingProvenSpots]);
+
+  // Keep open Proven Spot sheet in sync when filters or catches change
+  useEffect(() => {
+    if (!activeProvenSpot) return;
+    const pool = isSpotFilterActive ? matchingProvenSpots : allProvenSpots;
+    const refreshed = pool.find((s) => s.id === activeProvenSpot.id) || null;
+    if (!refreshed) {
+      setActiveProvenSpot(null);
+    } else if (refreshed !== activeProvenSpot) {
+      setActiveProvenSpot(refreshed);
+    }
+  }, [activeProvenSpot, isSpotFilterActive, matchingProvenSpots, allProvenSpots]);
 
   // Heatmap points derived from filtered catches with valid GPS
   const heatmapPoints = useMemo<HeatPoint[]>(() => {
@@ -489,8 +557,9 @@ export const MapView: React.FC<MapViewProps> = ({
       }
 
       // If any map menu/drawer/sheet is open, dismiss it instead of accidentally dropping a catch pin
-      if (activeCluster || showLayerMenu || showFilterDrawer || showHeatMapSettings || showOfflineMapCard) {
+      if (activeCluster || activeProvenSpot || showLayerMenu || showFilterDrawer || showHeatMapSettings || showOfflineMapCard) {
         setActiveCluster(null);
+        setActiveProvenSpot(null);
         setShowLayerMenu(false);
         setShowFilterDrawer(false);
         setShowHeatMapSettings(false);
@@ -503,6 +572,7 @@ export const MapView: React.FC<MapViewProps> = ({
   }, [
     locationPicker,
     activeCluster,
+    activeProvenSpot,
     showLayerMenu,
     showFilterDrawer,
     showHeatMapSettings,
@@ -518,6 +588,7 @@ export const MapView: React.FC<MapViewProps> = ({
 
     hasAutoCenteredGpsRef.current = true;
     setActiveCluster(null);
+    setActiveProvenSpot(null);
     setShowLayerMenu(false);
     setShowFilterDrawer(false);
     setShowHeatMapSettings(false);
@@ -532,10 +603,36 @@ export const MapView: React.FC<MapViewProps> = ({
     setCenterCoords({ lat: locationPicker.initialLat, lon: locationPicker.initialLon });
   }, [locationPicker]);
 
+  // In Public Read-Only Demo Mode, automatically frame the river catches when loaded
+  useEffect(() => {
+    if (!isDemoMode || !mapReady || catches.length === 0 || hasAutoFitDemoRef.current) return;
+    const map = mapInstanceRef.current;
+    if (!map) return;
+
+    const validCoords = catches
+      .filter((c) => typeof c.lat === 'number' && typeof c.lon === 'number' && (c.lat !== 0 || c.lon !== 0))
+      .map((c) => [c.lat, c.lon] as [number, number]);
+
+    if (validCoords.length === 0) return;
+
+    hasAutoFitDemoRef.current = true;
+    hasAutoCenteredGpsRef.current = true;
+
+    if (validCoords.length === 1) {
+      map.setView(validCoords[0], 14, { animate: true });
+    } else {
+      const bounds = L.latLngBounds(validCoords);
+      map.fitBounds(bounds, { padding: [52, 52], maxZoom: 15, animate: true });
+    }
+  }, [isDemoMode, mapReady, catches]);
+
   // Sync / Auto-Center Map when live GPS locks for the first time in this session
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
+
+    // Never auto-pan away from demo catch locations in Demo Mode
+    if (isDemoMode) return;
 
     // If an explicit focus target or location picker is active, lock auto-center flag
     if (focusTarget || locationPicker) {
@@ -560,7 +657,7 @@ export const MapView: React.FC<MapViewProps> = ({
         });
       }
     }
-  }, [gpsState.lat, gpsState.lon, gpsState.status, gpsState.lastUpdated, focusTarget]);
+  }, [isDemoMode, gpsState.lat, gpsState.lon, gpsState.status, gpsState.lastUpdated, focusTarget]);
 
   // Update Base Tile Layer
   useEffect(() => {
@@ -578,23 +675,9 @@ export const MapView: React.FC<MapViewProps> = ({
         subdomains: ['0', '1', '2', '3'],
         maxZoom: 20,
       });
-    } else if (mapType === 'esri') {
-      newLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-        maxZoom: 18,
-      });
-    } else if (mapType === 'dark') {
+    } else {
       newLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
         subdomains: ['a', 'b', 'c', 'd'],
-        maxZoom: 19,
-      });
-    } else if (mapType === 'topo') {
-      newLayer = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
-        subdomains: ['a', 'b', 'c'],
-        maxZoom: 17,
-      });
-    } else {
-      newLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        subdomains: ['a', 'b', 'c'],
         maxZoom: 19,
       });
     }
@@ -685,19 +768,29 @@ export const MapView: React.FC<MapViewProps> = ({
     map.boxZoom.enable();
     map.keyboard.enable();
 
-    // Open tooltip on arrival
+    // Open tooltip or Proven Spot Day-Log sheet on arrival
     const markerTimeout = setTimeout(() => {
-      const markersLayer = markersLayerGroupRef.current;
-      if (markersLayer) {
-        markersLayer.eachLayer((layer: any) => {
-          if (layer.getLatLng && layer.openTooltip) {
-            const pos = layer.getLatLng();
-            const dist = getDistanceMeters(pos.lat, pos.lng, focusTarget.lat, focusTarget.lon);
-            if (dist < 25) {
-              layer.openTooltip();
+      if (focusTarget.spotId) {
+        const matchedSpot =
+          matchingProvenSpots.find((s) => s.id === focusTarget.spotId) ||
+          allProvenSpots.find((s) => s.id === focusTarget.spotId);
+        if (matchedSpot) {
+          setActiveCluster(null);
+          setActiveProvenSpot(matchedSpot);
+        }
+      } else {
+        const markersLayer = markersLayerGroupRef.current;
+        if (markersLayer) {
+          markersLayer.eachLayer((layer: any) => {
+            if (layer.getLatLng && layer.openTooltip) {
+              const pos = layer.getLatLng();
+              const dist = getDistanceMeters(pos.lat, pos.lng, focusTarget.lat, focusTarget.lon);
+              if (dist < 25) {
+                layer.openTooltip();
+              }
             }
-          }
-        });
+          });
+        }
       }
       if (onClearFocusTarget) {
         onClearFocusTarget();
@@ -705,7 +798,7 @@ export const MapView: React.FC<MapViewProps> = ({
     }, 350);
 
     return () => clearTimeout(markerTimeout);
-  }, [focusTarget, onClearFocusTarget]);
+  }, [focusTarget, onClearFocusTarget, matchingProvenSpots, allProvenSpots]);
 
   // Render Marker Clusters & Disambiguation Pin Elements
   useEffect(() => {
@@ -717,6 +810,82 @@ export const MapView: React.FC<MapViewProps> = ({
 
     // If heat map is active and user chose to hide waypoint pins for unobstructed thermal view
     if (showHeatMap && !showPinsOnHeat) {
+      return;
+    }
+
+    // Proven Spots Mode: render fixed-radius spot badges + Day-Log sheet trigger
+    if (isSpotFilterActive) {
+      matchingProvenSpots.forEach((spot) => {
+        const isSelectedSpot = activeProvenSpot?.id === spot.id;
+        const dayLabel = spot.uniqueDaysCount === 1 ? '1 DAY' : `${spot.uniqueDaysCount} DAYS`;
+
+        if (isSelectedSpot) {
+          L.circle([spot.lat, spot.lon], {
+            radius: spotRadiusYards * 0.9144,
+            color: '#F59E0B',
+            weight: 2,
+            dashArray: '5, 5',
+            fillColor: '#F59E0B',
+            fillOpacity: 0.14,
+            interactive: false,
+          }).addTo(markersLayer);
+        }
+
+        const spotIcon = L.divIcon({
+          className: 'tactical-proven-spot-marker',
+          html: `
+            <div class="relative flex flex-col items-center cursor-pointer active:scale-95 transition-transform ${isSelectedSpot ? 'scale-110 z-50' : ''}">
+              <div class="relative w-10 h-10 rounded-full ${
+                isSelectedSpot
+                  ? 'bg-gradient-to-br from-amber-400 to-orange-600 border-2 border-white shadow-[0_0_18px_rgba(245,158,11,0.85)]'
+                  : 'bg-[#0F172A] border-2 border-amber-400 shadow-[0_0_14px_rgba(0,0,0,0.85)]'
+              } flex items-center justify-center text-white font-mono font-black text-sm">
+                ${spot.totalFish}
+                ${
+                  spot.isActiveThisTimeOfYear
+                    ? '<span class="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-slate-950 shadow"></span>'
+                    : ''
+                }
+              </div>
+              <span class="mt-0.5 text-[9px] font-mono font-black text-amber-200 bg-slate-950/95 px-1.5 py-0.5 rounded border border-amber-500/60 whitespace-nowrap shadow-lg">
+                ${spot.totalFish} FISH · ${dayLabel}
+              </span>
+            </div>
+          `,
+          iconSize: [96, 56],
+          iconAnchor: [48, 22],
+        });
+
+        const marker = L.marker([spot.lat, spot.lon], {
+          icon: spotIcon,
+          zIndexOffset: isSelectedSpot ? 600 : 200,
+        });
+
+        marker.on('click', (e) => {
+          if (locationPicker) return;
+          L.DomEvent.stopPropagation(e);
+          setActiveCluster(null);
+          setActiveProvenSpot(spot);
+        });
+
+        const recentDatesText = spot.dayGroups
+          .slice(0, 3)
+          .map((dg) => `${dg.shortDate} (${dg.totalFish})`)
+          .join(' • ');
+
+        marker.bindTooltip(
+          `
+          <div class="p-1 text-xs font-mono">
+            <div class="font-bold text-amber-300">${spot.topStructure}${spot.avgDepthFt ? ` • ~${spot.avgDepthFt}ft` : ''}</div>
+            <div class="text-slate-200">${spot.totalFish} fish across ${spot.uniqueDaysCount} ${spot.uniqueDaysCount === 1 ? 'day' : 'days'}</div>
+            <div class="text-[10px] text-slate-400 mt-0.5">${recentDatesText}</div>
+          </div>
+          `,
+          { direction: 'top', offset: [0, -20], opacity: 0.96 }
+        );
+
+        marker.addTo(markersLayer);
+      });
       return;
     }
 
@@ -804,7 +973,18 @@ export const MapView: React.FC<MapViewProps> = ({
         marker.addTo(markersLayer);
       }
     });
-  }, [clusters, selectedCatch, onSelectCatch, showHeatMap, showPinsOnHeat, locationPicker]);
+  }, [
+    clusters,
+    isSpotFilterActive,
+    matchingProvenSpots,
+    activeProvenSpot,
+    spotRadiusYards,
+    selectedCatch,
+    onSelectCatch,
+    showHeatMap,
+    showPinsOnHeat,
+    locationPicker,
+  ]);
 
   // Center on Live GPS Handler
   const handleCenterGps = () => {
@@ -859,7 +1039,31 @@ export const MapView: React.FC<MapViewProps> = ({
     }
   };
 
-  const activeFiltersCount = (filterState.species.length > 0 ? 1 : 0) + (filterState.mode !== 'all' ? 1 : 0);
+  const hasTimeFilter = typeof filterState.month === 'number' || typeof filterState.year === 'number';
+  const activeTimeFilterLabel = useMemo(() => {
+    if (!hasTimeFilter) return null;
+    const monthNames = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December',
+    ];
+    const mLabel = typeof filterState.month === 'number' ? monthNames[filterState.month] : null;
+    const yLabel = typeof filterState.year === 'number' ? String(filterState.year) : 'All Years';
+    return mLabel ? `${mLabel}${typeof filterState.year === 'number' ? ` ${yLabel}` : ''}` : yLabel;
+  }, [hasTimeFilter, filterState.month, filterState.year]);
+
+  const activeSpotFilterLabel = useMemo(() => {
+    if (!isSpotFilterActive) return null;
+    const parts: string[] = [];
+    if (minSpotFish >= 2) parts.push(`${minSpotFish}+ Fish`);
+    if (multiDaySpotsOnly) parts.push('Multi-Day');
+    return parts.join(' · ');
+  }, [isSpotFilterActive, minSpotFish, multiDaySpotsOnly]);
+
+  const activeFiltersCount =
+    (filterState.species.length > 0 ? 1 : 0) +
+    (filterState.mode !== 'all' ? 1 : 0) +
+    (hasTimeFilter ? 1 : 0) +
+    (isSpotFilterActive ? 1 : 0);
 
   return (
     <div id="tactical-map-view" className="relative flex-1 w-full h-full min-h-0 bg-slate-950 overflow-hidden isolate select-none touch-manipulation z-0">
@@ -908,6 +1112,45 @@ export const MapView: React.FC<MapViewProps> = ({
           <p className="text-[10px] sm:text-[11px] text-slate-300 font-sans mt-0.5">
             Drag the map or tap any spot on the water to aim the crosshair, then confirm.
           </p>
+        </div>
+      )}
+
+      {/* Active Time / Proven Spot Filter Chip */}
+      {!locationPicker && (activeTimeFilterLabel || activeSpotFilterLabel) && (
+        <div
+          id="map-time-filter-chip"
+          className={`absolute top-3 left-1/2 -translate-x-1/2 z-[28] max-w-[calc(100vw-130px)] bg-slate-950/92 rounded-xl px-3 py-1.5 shadow-xl backdrop-blur-md pointer-events-auto flex items-center gap-2 font-mono text-xs border ${
+            activeSpotFilterLabel ? 'border-amber-500/60' : 'border-cyan-500/50'
+          }`}
+        >
+          <span className={`${activeSpotFilterLabel ? 'text-amber-300' : 'text-cyan-300'} font-bold truncate`}>
+            {activeSpotFilterLabel ? `Spots: ${activeSpotFilterLabel}` : activeTimeFilterLabel}
+            {activeSpotFilterLabel && activeTimeFilterLabel ? ` · ${activeTimeFilterLabel}` : ''}
+            {filterState.species.length === 1 ? ` · ${filterState.species[0]}` : ''}
+          </span>
+          <span className="text-slate-400 shrink-0">
+            {activeSpotFilterLabel
+              ? `(${matchingProvenSpots.length} ${matchingProvenSpots.length === 1 ? 'spot' : 'spots'} · ${filteredCatches.length} fish)`
+              : `(${filteredCatches.length})`}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveProvenSpot(null);
+              onUpdateFilters({
+                month: null,
+                year: null,
+                species: [],
+                minSpotFish: 0,
+                multiDaySpotsOnly: false,
+              });
+            }}
+            className="ml-1 p-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition cursor-pointer shrink-0"
+            title="Clear active map filter"
+            aria-label="Clear active map filter"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -1050,6 +1293,10 @@ export const MapView: React.FC<MapViewProps> = ({
                         type="button"
                         disabled={bankingProgress.isBanking}
                         onClick={() => {
+                          if (isDemoMode) {
+                            onDemoIntercept?.('Offline Map Banking');
+                            return;
+                          }
                           const targetLat = gpsState.lat ?? (centerCoords?.lat ?? bankedInfo.centerLat);
                           const targetLon = gpsState.lon ?? (centerCoords?.lon ?? bankedInfo.centerLon);
                           offlineMapService.bank50MileRadius(targetLat, targetLon, true);
@@ -1064,6 +1311,10 @@ export const MapView: React.FC<MapViewProps> = ({
                       type="button"
                       disabled={bankingProgress.isBanking}
                       onClick={() => {
+                        if (isDemoMode) {
+                          onDemoIntercept?.('Offline Map Banking');
+                          return;
+                        }
                         const targetLat = gpsState.lat ?? (centerCoords?.lat ?? bankedInfo.centerLat);
                         const targetLon = gpsState.lon ?? (centerCoords?.lon ?? bankedInfo.centerLon);
                         offlineMapService.bank50MileRadius(targetLat, targetLon, true);
@@ -1094,7 +1345,13 @@ export const MapView: React.FC<MapViewProps> = ({
                       <input
                         type="checkbox"
                         checked={bankedInfo.autoBankEnabled}
-                        onChange={(e) => offlineMapService.setAutoBankEnabled(e.target.checked)}
+                        onChange={(e) => {
+                          if (isDemoMode) {
+                            onDemoIntercept?.('Offline Map Settings');
+                            return;
+                          }
+                          offlineMapService.setAutoBankEnabled(e.target.checked);
+                        }}
                         className="rounded accent-orange-500 w-3.5 h-3.5 cursor-pointer"
                       />
                       <span>Auto-Bank on Open</span>
@@ -1168,14 +1425,14 @@ export const MapView: React.FC<MapViewProps> = ({
             onClick={() => setShowLayerMenu(!showLayerMenu)}
             title="Toggle Imagery & Map Layer"
             className={`w-10 h-10 backdrop-blur-md border rounded-xl flex flex-col items-center justify-center shadow-xl transition cursor-pointer active:scale-95 ${
-              mapType.includes('sat') || mapType === 'esri'
+              mapType === 'satellite'
                 ? 'bg-[#F97316] border-orange-400 text-white'
                 : 'bg-[#1E293B]/95 border-slate-700 text-sky-400 hover:bg-[#F97316] hover:text-white'
             }`}
           >
             <Layers className="w-4 h-4" />
             <span className="text-[7px] font-mono font-bold uppercase mt-0.5 leading-none">
-              {mapType === 'satellite' ? 'SAT' : mapType === 'dark' ? 'DARK' : mapType === 'topo' ? 'TOPO' : mapType === 'esri' ? 'ESRI' : 'MAP'}
+              {mapType === 'satellite' ? 'SAT' : 'DARK'}
             </span>
           </button>
 
@@ -1197,16 +1454,6 @@ export const MapView: React.FC<MapViewProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => { setMapType('street'); setShowLayerMenu(false); }}
-                className={`w-full text-left px-2.5 py-2 rounded-lg flex items-center justify-between transition cursor-pointer ${
-                  mapType === 'street' ? 'bg-[#F97316] text-white font-bold' : 'text-slate-300 hover:bg-slate-800'
-                }`}
-              >
-                <span>🗺️ Nautical / Street</span>
-                {mapType === 'street' && <span className="text-[10px]">●</span>}
-              </button>
-              <button
-                type="button"
                 onClick={() => { setMapType('dark'); setShowLayerMenu(false); }}
                 className={`w-full text-left px-2.5 py-2 rounded-lg flex items-center justify-between transition cursor-pointer ${
                   mapType === 'dark' ? 'bg-[#F97316] text-white font-bold' : 'text-slate-300 hover:bg-slate-800'
@@ -1214,26 +1461,6 @@ export const MapView: React.FC<MapViewProps> = ({
               >
                 <span>🎯 Tactical Dark</span>
                 {mapType === 'dark' && <span className="text-[10px]">●</span>}
-              </button>
-              <button
-                type="button"
-                onClick={() => { setMapType('topo'); setShowLayerMenu(false); }}
-                className={`w-full text-left px-2.5 py-2 rounded-lg flex items-center justify-between transition cursor-pointer ${
-                  mapType === 'topo' ? 'bg-[#F97316] text-white font-bold' : 'text-slate-300 hover:bg-slate-800'
-                }`}
-              >
-                <span>⛰️ Topo Contours</span>
-                {mapType === 'topo' && <span className="text-[10px]">●</span>}
-              </button>
-              <button
-                type="button"
-                onClick={() => { setMapType('esri'); setShowLayerMenu(false); }}
-                className={`w-full text-left px-2.5 py-2 rounded-lg flex items-center justify-between transition cursor-pointer ${
-                  mapType === 'esri' ? 'bg-[#F97316] text-white font-bold' : 'text-slate-300 hover:bg-slate-800'
-                }`}
-              >
-                <span>🌍 ESRI Aerial</span>
-                {mapType === 'esri' && <span className="text-[10px]">●</span>}
               </button>
 
               {/* Overlays Section */}
@@ -1484,7 +1711,7 @@ export const MapView: React.FC<MapViewProps> = ({
       )}
 
       {/* MOBILE THUMB ZONE: Floating Primary Action Dock (Only visible on map when no window, drawer, sheet, picker, or modal is active) */}
-      {!locationPicker && !isAnyModalOpen && !showOfflineMapCard && !showFilterDrawer && !activeCluster && !selectedCatch && (
+      {!locationPicker && !isAnyModalOpen && !showOfflineMapCard && !showFilterDrawer && !activeCluster && !activeProvenSpot && !selectedCatch && (
         <div className="absolute bottom-6 sm:bottom-7 left-1/2 -translate-x-1/2 z-[25] pointer-events-auto flex items-center gap-2 max-w-[92vw] pb-[env(safe-area-inset-bottom)] animate-in fade-in duration-150">
           <button
             type="button"
@@ -1504,6 +1731,170 @@ export const MapView: React.FC<MapViewProps> = ({
             <MapPin className="w-4 h-4 fill-white shrink-0" />
             <span>{showCrosshairs ? 'Drop Pin At Reticle' : 'Drop Pin & Log Spot'}</span>
           </button>
+        </div>
+      )}
+
+      {/* PROVEN SPOT DAY-LOG BOTTOM SHEET */}
+      {activeProvenSpot && (
+        <div
+          id="proven-spot-daylog-sheet"
+          className="absolute inset-x-0 bottom-0 z-[31] bg-slate-900/98 border-t-2 border-amber-500/60 rounded-t-2xl shadow-2xl p-4 max-h-[68vh] flex flex-col text-xs font-mono text-slate-100 backdrop-blur-md animate-slideUp"
+        >
+          {/* Sheet Header */}
+          <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-3 mb-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500/25 to-orange-500/25 border border-amber-500/60 text-amber-300 flex flex-col items-center justify-center shrink-0">
+                <span className="font-black text-sm leading-none">{activeProvenSpot.totalFish}</span>
+                <span className="text-[8px] uppercase text-amber-400/90 mt-0.5">fish</span>
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h4 className="font-bold text-white text-sm truncate">
+                    {activeProvenSpot.topStructure}
+                    {activeProvenSpot.avgDepthFt ? ` · ~${activeProvenSpot.avgDepthFt} ft` : ''}
+                  </h4>
+                  {activeProvenSpot.isActiveThisTimeOfYear && (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[9px] font-bold uppercase tracking-wide shrink-0">
+                      <Sparkles className="w-2.5 h-2.5" />
+                      Active This Time of Year
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1 text-[11px] text-slate-300">
+                  <span className="text-amber-300 font-bold">
+                    {activeProvenSpot.uniqueDaysCount}{' '}
+                    {activeProvenSpot.uniqueDaysCount === 1 ? 'Day' : 'Separate Days'}
+                  </span>
+                  {activeProvenSpot.heaviestCatch?.weightLbs ? (
+                    <span className="inline-flex items-center gap-1 text-orange-300 font-bold">
+                      <Award className="w-3 h-3 text-orange-400" />
+                      Best: {activeProvenSpot.heaviestCatch.weightLbs} lb{' '}
+                      {getShortSpeciesLabel(activeProvenSpot.heaviestCatch.species)}
+                    </span>
+                  ) : null}
+                  <span className="text-slate-500 text-[10px]">
+                    {spotRadiusYards} yd radius
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const map = mapInstanceRef.current;
+                  if (map) {
+                    map.flyTo([activeProvenSpot.lat, activeProvenSpot.lon], Math.max(map.getZoom(), 17), {
+                      duration: 0.6,
+                    });
+                  }
+                }}
+                className="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-[10px] font-bold border border-slate-700 transition cursor-pointer"
+                title="Zoom into this spot"
+              >
+                Zoom
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveProvenSpot(null)}
+                className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                aria-label="Close spot day log"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Day-by-Day Catch History */}
+          <div className="overflow-y-auto space-y-2.5 flex-1 pr-1">
+            {activeProvenSpot.dayGroups.map((day) => {
+              const flowLabel = formatFlowBadge(day.flowTrend, day.flowLevel);
+              return (
+                <div
+                  key={day.dateKey}
+                  className="rounded-xl bg-slate-950/90 border border-slate-800 overflow-hidden"
+                >
+                  {/* Day Header + Conditions */}
+                  <div className="px-3 py-2 bg-slate-900/80 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Calendar className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span className="font-bold text-white text-xs">{day.displayDate}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[10px] font-bold">
+                        {day.totalFish} {day.totalFish === 1 ? 'fish' : 'fish'}
+                      </span>
+                      {day.isPriorYearSeasonalMatch && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[9px] font-bold">
+                          Near today
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Conditions pills for this date */}
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-slate-400">
+                      {day.avgWaterTempF !== null && (
+                        <span className="inline-flex items-center gap-0.5 text-cyan-300">
+                          <Thermometer className="w-3 h-3" />
+                          {day.avgWaterTempF}°F
+                        </span>
+                      )}
+                      {flowLabel && (
+                        <span className="inline-flex items-center gap-0.5 text-sky-300">
+                          <Waves className="w-3 h-3" />
+                          {flowLabel}
+                        </span>
+                      )}
+                      {day.topBait && (
+                        <span className="text-slate-300 truncate max-w-[140px]">
+                          {day.topBait}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Individual Catches on This Date */}
+                  <div className="divide-y divide-slate-800/60">
+                    {day.catches.map((catchLog) => (
+                      <div
+                        key={catchLog.id}
+                        onClick={() => {
+                          onSelectCatch(catchLog);
+                        }}
+                        className="px-3 py-2 hover:bg-slate-900/70 active:bg-slate-800/70 transition flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: getSpeciesColor(catchLog.species) }}
+                          />
+                          <span className="font-bold text-slate-100 truncate">
+                            {catchLog.species}
+                          </span>
+                          {catchLog.weightLbs ? (
+                            <span className="text-orange-400 font-bold shrink-0">
+                              {catchLog.weightLbs} lb
+                            </span>
+                          ) : null}
+                          <span className="text-[10px] text-slate-500 truncate hidden sm:inline">
+                            • {catchLog.waterDepthFeet} ft • {catchLog.baitRig}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[10px] text-slate-500">
+                            {new Date(catchLog.timestamp).toLocaleTimeString([], {
+                              hour: 'numeric',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                          <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -1566,7 +1957,7 @@ export const MapView: React.FC<MapViewProps> = ({
 
       {/* Filter Drawer Overlay (Positioned cleanly beside the circular bezel on desktop & below it on mobile) */}
       {showFilterDrawer && (
-        <div className="absolute top-[116px] left-3 right-3 sm:top-3 sm:left-[190px] sm:right-auto z-[1100] sm:w-80 p-4 rounded-2xl bg-[#1E293B]/98 border border-slate-700 shadow-2xl backdrop-blur text-xs font-mono space-y-3">
+        <div className="absolute top-[116px] left-3 right-3 sm:top-3 sm:left-[190px] sm:right-auto z-[1100] sm:w-80 max-h-[calc(100%-130px)] sm:max-h-[calc(100%-24px)] overflow-y-auto p-4 rounded-2xl bg-[#1E293B]/98 border border-slate-700 shadow-2xl backdrop-blur text-xs font-mono space-y-3">
           <div className="flex items-center justify-between border-b border-slate-700 pb-2">
             <span className="font-bold text-slate-100 uppercase tracking-wider flex items-center gap-1.5">
               <SlidersHorizontal className="w-3.5 h-3.5 text-[#F97316]" />
@@ -1575,10 +1966,97 @@ export const MapView: React.FC<MapViewProps> = ({
             <button
               type="button"
               onClick={() => setShowFilterDrawer(false)}
-              className="p-1 text-slate-400 hover:text-white"
+              className="p-1 text-slate-400 hover:text-white cursor-pointer"
             >
               ✕
             </button>
+          </div>
+
+          {/* Proven Spots Filter (Fish count per location + multi-day repeat) */}
+          <div className="p-2.5 rounded-xl bg-slate-900/75 border border-amber-500/30 space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-[10px] text-amber-300 uppercase font-bold tracking-wider flex items-center gap-1">
+                <MapPin className="w-3 h-3 text-amber-400" />
+                Proven Spots
+              </label>
+              <span className="text-[10px] text-slate-400">
+                {isSpotFilterActive
+                  ? `${matchingProvenSpots.length} ${matchingProvenSpots.length === 1 ? 'spot' : 'spots'}`
+                  : `${allProvenSpots.filter((s) => s.totalFish >= 2).length} multi-fish`}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1">
+              {[
+                { val: 0, label: 'All' },
+                { val: 2, label: '2+ Fish' },
+                { val: 3, label: '3+' },
+                { val: 5, label: '5+' },
+              ].map((opt) => {
+                const isSelected = minSpotFish === opt.val;
+                return (
+                  <button
+                    key={opt.val}
+                    type="button"
+                    onClick={() => {
+                      setActiveProvenSpot(null);
+                      onUpdateFilters({ minSpotFish: opt.val });
+                    }}
+                    className={`py-1.5 rounded-lg text-center text-[11px] font-bold transition cursor-pointer ${
+                      isSelected
+                        ? 'bg-amber-500 text-slate-950 font-black'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveProvenSpot(null);
+                onUpdateFilters({ multiDaySpotsOnly: !multiDaySpotsOnly });
+              }}
+              className={`w-full py-1.5 px-2.5 rounded-lg flex items-center justify-between text-[11px] font-bold border transition cursor-pointer ${
+                multiDaySpotsOnly
+                  ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                  : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700/80'
+              }`}
+            >
+              <span className="flex items-center gap-1.5">
+                <Calendar className="w-3 h-3 text-amber-400" />
+                Multi-Day Only (2+ dates)
+              </span>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded ${multiDaySpotsOnly ? 'bg-amber-500 text-slate-950 font-black' : 'bg-slate-900 text-slate-400'}`}>
+                {multiDaySpotsOnly ? 'ON' : 'OFF'}
+              </span>
+            </button>
+
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <span className="text-[10px] text-slate-400 uppercase font-bold">Spot Radius</span>
+              <div className="flex items-center gap-1">
+                {([50, 100, 250] as SpotRadiusYards[]).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => {
+                      setActiveProvenSpot(null);
+                      onUpdateFilters({ spotRadiusYards: r });
+                    }}
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold transition cursor-pointer ${
+                      spotRadiusYards === r
+                        ? 'bg-slate-200 text-slate-950'
+                        : 'bg-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {r}yd
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* Platform Mode Filter */}
@@ -1590,7 +2068,7 @@ export const MapView: React.FC<MapViewProps> = ({
                   key={m}
                   type="button"
                   onClick={() => onUpdateFilters({ mode: m })}
-                  className={`py-1.5 rounded-lg text-center font-bold capitalize transition ${
+                  className={`py-1.5 rounded-lg text-center font-bold capitalize transition cursor-pointer ${
                     filterState.mode === m
                       ? 'bg-[#F97316] text-white font-black'
                       : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
@@ -1618,7 +2096,7 @@ export const MapView: React.FC<MapViewProps> = ({
                         : [...filterState.species, sp];
                       onUpdateFilters({ species: updated });
                     }}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] transition ${
+                    className={`px-2.5 py-1 rounded-lg text-[11px] transition cursor-pointer ${
                       isSelected
                         ? 'bg-[#F97316] text-white font-bold'
                         : 'bg-slate-800 text-slate-400 hover:text-slate-200'
@@ -1635,22 +2113,30 @@ export const MapView: React.FC<MapViewProps> = ({
           <div className="pt-2 border-t border-slate-700 flex justify-between items-center">
             <button
               type="button"
-              onClick={() => onUpdateFilters({
-                species: [],
-                baitType: [],
-                mode: 'all',
-                dateRange: 'all',
-                minWeightLbs: 0,
-                searchQuery: '',
-              })}
-              className="text-[#F97316] hover:underline text-[11px]"
+              onClick={() => {
+                setActiveProvenSpot(null);
+                onUpdateFilters({
+                  species: [],
+                  baitType: [],
+                  mode: 'all',
+                  dateRange: 'all',
+                  month: null,
+                  year: null,
+                  minWeightLbs: 0,
+                  searchQuery: '',
+                  minSpotFish: 0,
+                  multiDaySpotsOnly: false,
+                  spotRadiusYards: 100,
+                });
+              }}
+              className="text-[#F97316] hover:underline text-[11px] cursor-pointer"
             >
               Reset Filters
             </button>
             <button
               type="button"
               onClick={() => setShowFilterDrawer(false)}
-              className="px-4 py-1.5 rounded-lg bg-[#F97316] text-white font-bold text-xs"
+              className="px-4 py-1.5 rounded-lg bg-[#F97316] text-white font-bold text-xs cursor-pointer"
             >
               Apply
             </button>

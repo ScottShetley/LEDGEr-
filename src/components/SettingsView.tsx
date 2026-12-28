@@ -32,6 +32,9 @@ import {
   User as UserIcon,
   HardDrive,
   ShieldCheck,
+  ShieldAlert,
+  Globe,
+  Lock,
 } from 'lucide-react';
 import { CatchLog, LiveGpsState, BankedMapInfo, BankingProgress } from '../types';
 import { exportCatchesToCsv, exportCatchesToJson } from '../utils/storage';
@@ -41,9 +44,23 @@ import {
   DeviceStorageHealth,
 } from '../utils/indexedDb';
 import { AboutModal } from './AboutModal';
+import { AdminBetaManager } from './AdminBetaManager';
 import { offlineMapService, haversineDistanceMiles } from '../services/offlineMapService';
 import { offlineSyncService, SyncDetailedProgress } from '../services/offlineSyncService';
-import { signInWithGoogle, logOutUser } from '../services/firebase';
+import {
+  signInWithGoogle,
+  logOutUser,
+  isBetaNotInvitedError,
+  syncCatchesToPublicDemo,
+  PublicDemoSyncProgress,
+  PublicDemoSyncResult,
+} from '../services/firebase';
+import {
+  isAdminEmail,
+  MASK_DEMO_GPS,
+  BETA_REQUEST_ACCESS_MAILTO,
+  getPublicDemoUrl,
+} from '../config/betaConfig';
 import { User } from 'firebase/auth';
 
 interface SettingsViewProps {
@@ -55,6 +72,9 @@ interface SettingsViewProps {
   isStandalone?: boolean;
   gpsState?: LiveGpsState;
   onReturnToMap?: () => void;
+  isDemoMode?: boolean;
+  onDemoIntercept?: (action: string) => void;
+  onOpenBetaRequest?: (prefillEmail?: string | null) => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -66,6 +86,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   isStandalone,
   gpsState,
   onReturnToMap,
+  isDemoMode = false,
+  onDemoIntercept,
+  onOpenBetaRequest,
 }) => {
   const jsonImportRef = useRef<HTMLInputElement>(null);
   const [importStatus, setImportStatus] = useState<string | null>(null);
@@ -80,6 +103,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
   const [cloudSyncFeedback, setCloudSyncFeedback] = useState<string | null>(null);
+  const [betaDeniedEmail, setBetaDeniedEmail] = useState<string | null>(null);
   const [syncProgress, setSyncProgress] = useState<SyncDetailedProgress>({
     isSyncing: false,
     stage: 'idle',
@@ -91,19 +115,42 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     message: '',
   });
 
+  // Admin Public Demo Snapshot Sync State
+  const [isSyncingPublicDemo, setIsSyncingPublicDemo] = useState(false);
+  const [publicDemoProgress, setPublicDemoProgress] = useState<PublicDemoSyncProgress | null>(null);
+  const [publicDemoResult, setPublicDemoResult] = useState<PublicDemoSyncResult | null>(null);
+  const [publicDemoError, setPublicDemoError] = useState<string | null>(null);
+  const [copiedDemoLink, setCopiedDemoLink] = useState(false);
+
+  const photoLoggedCount = useMemo(
+    () =>
+      catches.filter(
+        (c) => !c.id.startsWith('sample-') && (Boolean(c.photoUrl) || Boolean(c.photoBlobId))
+      ).length,
+    [catches]
+  );
+
   const [storageHealth, setStorageHealth] = useState<DeviceStorageHealth | null>(null);
   const [isRequestingPersist, setIsRequestingPersist] = useState(false);
 
   const refreshStorageHealth = async () => {
+    if (isDemoMode) {
+      setStorageHealth(null);
+      return;
+    }
     const info = await getDeviceStorageInfo();
     setStorageHealth(info);
   };
 
   useEffect(() => {
     refreshStorageHealth();
-  }, [catches.length, photoRepairStatus]);
+  }, [catches.length, photoRepairStatus, isDemoMode]);
 
   useEffect(() => {
+    if (isDemoMode) {
+      setCurrentUser(null);
+      return;
+    }
     const unsub = offlineSyncService.subscribeAuthUser((user) => {
       setCurrentUser(user);
     });
@@ -120,11 +167,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       unsub();
       unsubProg();
     };
-  }, []);
+  }, [isDemoMode]);
 
   const handleGoogleSignIn = async () => {
+    if (isDemoMode) {
+      onDemoIntercept?.('Sign In with Google');
+      return;
+    }
     setIsSigningIn(true);
     setCloudSyncFeedback(null);
+    setBetaDeniedEmail(null);
     try {
       const user = await signInWithGoogle();
       setCloudSyncFeedback(`Signed in as ${user.displayName || user.email}! Synchronizing catches...`);
@@ -133,13 +185,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         setCloudSyncFeedback(`Synced! Pushed ${syncRes.pushedCount} local catches, downloaded ${syncRes.pulledCount} cloud records.`);
       }
     } catch (err: any) {
-      setCloudSyncFeedback(err?.message || 'Sign in was cancelled or failed.');
+      if (isBetaNotInvitedError(err)) {
+        setBetaDeniedEmail(err.attemptedEmail || 'this account');
+      } else {
+        setCloudSyncFeedback(err?.message || 'Sign in was cancelled or failed.');
+      }
     } finally {
       setIsSigningIn(false);
     }
   };
 
   const handleGoogleSignOut = async () => {
+    if (isDemoMode) {
+      onDemoIntercept?.('Sign Out');
+      return;
+    }
     try {
       await logOutUser();
       setCloudSyncFeedback('Signed out from Google Cloud.');
@@ -149,6 +209,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const handleCloudSyncNow = async () => {
+    if (isDemoMode) {
+      onDemoIntercept?.('Cloud Sync');
+      return;
+    }
     setIsSyncingCloud(true);
     setCloudSyncFeedback(null);
     try {
@@ -166,6 +230,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     } finally {
       setIsSyncingCloud(false);
     }
+  };
+
+  const handleSyncPublicDemo = async () => {
+    if (isDemoMode || !currentUser || !isAdminEmail(currentUser.email)) return;
+    setIsSyncingPublicDemo(true);
+    setPublicDemoError(null);
+    setPublicDemoResult(null);
+    setPublicDemoProgress({
+      current: 0,
+      total: 0,
+      species: '',
+      message: 'Scanning photo-logged catches...',
+    });
+
+    try {
+      const result = await syncCatchesToPublicDemo(currentUser.uid, catches, (prog) => {
+        setPublicDemoProgress(prog);
+      });
+      setPublicDemoResult(result);
+    } catch (err: any) {
+      setPublicDemoError(err?.message || 'Failed to sync Public Demo snapshot.');
+    } finally {
+      setIsSyncingPublicDemo(false);
+      setPublicDemoProgress(null);
+    }
+  };
+
+  const handleCopyPublicDemoLink = () => {
+    const demoUrl = getPublicDemoUrl();
+    navigator.clipboard.writeText(demoUrl).catch(() => {});
+    setCopiedDemoLink(true);
+    setTimeout(() => setCopiedDemoLink(false), 3000);
   };
 
   const handleCopyInvite = () => {
@@ -250,6 +346,7 @@ Answer:
   const isGpsUnchanged = !gpsCheck.hasGpsChanged && bankedInfo.tileCount > 0 && bankedInfo.status === 'ready';
 
   useEffect(() => {
+    if (isDemoMode) return;
     const unsubInfo = offlineMapService.subscribeInfo((info) => setBankedInfo(info));
     const unsubProg = offlineMapService.subscribeProgress((prog) => setBankingProgress(prog));
     offlineMapService.refreshStoredTileCount().catch(() => {});
@@ -257,9 +354,14 @@ Answer:
       unsubInfo();
       unsubProg();
     };
-  }, []);
+  }, [isDemoMode]);
 
   const handleJsonImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (isDemoMode) {
+      onDemoIntercept?.('Import JSON Backup');
+      e.target.value = '';
+      return;
+    }
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -541,6 +643,10 @@ Answer:
                       type="button"
                       disabled={bankingProgress.isBanking}
                       onClick={() => {
+                        if (isDemoMode) {
+                          onDemoIntercept?.('Offline Map Banking');
+                          return;
+                        }
                         const targetLat = gpsState?.lat ?? bankedInfo.centerLat;
                         const targetLon = gpsState?.lon ?? bankedInfo.centerLon;
                         offlineMapService.bank50MileRadius(targetLat, targetLon, true);
@@ -555,6 +661,10 @@ Answer:
                     type="button"
                     disabled={bankingProgress.isBanking}
                     onClick={() => {
+                      if (isDemoMode) {
+                        onDemoIntercept?.('Offline Map Banking');
+                        return;
+                      }
                       const targetLat = gpsState?.lat ?? bankedInfo.centerLat;
                       const targetLon = gpsState?.lon ?? bankedInfo.centerLon;
                       offlineMapService.bank50MileRadius(targetLat, targetLon, true);
@@ -709,8 +819,14 @@ Answer:
               <label className="flex items-center gap-2 cursor-pointer select-none text-slate-300">
                 <input
                   type="checkbox"
-                  checked={bankedInfo.autoBankEnabled}
-                  onChange={(e) => offlineMapService.setAutoBankEnabled(e.target.checked)}
+                  checked={isDemoMode ? false : bankedInfo.autoBankEnabled}
+                  onChange={(e) => {
+                    if (isDemoMode) {
+                      onDemoIntercept?.('Offline Map Settings');
+                      return;
+                    }
+                    offlineMapService.setAutoBankEnabled(e.target.checked);
+                  }}
                   className="rounded accent-orange-500 w-4 h-4 cursor-pointer shrink-0"
                 />
                 <span>Auto-bank 50 miles on launch (only when GPS has moved to a new ramp)</span>
@@ -728,7 +844,7 @@ Answer:
                   </button>
                 )}
 
-                {bankedInfo.tileCount > 0 && (
+                {!isDemoMode && bankedInfo.tileCount > 0 && (
                   <button
                     type="button"
                     onClick={async () => {
@@ -870,6 +986,36 @@ Answer:
           </div>
         )}
 
+        {betaDeniedEmail && (
+          <div className="p-3.5 rounded-xl bg-amber-950/80 border border-amber-500/70 text-amber-100 text-xs space-y-2 animate-in fade-in">
+            <div className="flex items-center gap-2 font-bold text-amber-300 uppercase tracking-wider">
+              <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>Closed Beta — Invite Only</span>
+            </div>
+            <p className="font-sans text-amber-100/90 leading-relaxed">
+              <span className="font-mono font-bold text-white break-all">{betaDeniedEmail}</span> is not on the invited beta tester list yet.
+            </p>
+            {onOpenBetaRequest ? (
+              <button
+                type="button"
+                onClick={() => onOpenBetaRequest(betaDeniedEmail)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition cursor-pointer"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>Request Beta Access</span>
+              </button>
+            ) : (
+              <a
+                href={BETA_REQUEST_ACCESS_MAILTO}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>Request Beta Access</span>
+              </a>
+            )}
+          </div>
+        )}
+
         {cloudSyncFeedback && (
           <div className="p-3 rounded-xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-200 text-xs flex items-center gap-2 animate-in fade-in">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -899,6 +1045,142 @@ Answer:
         </div>
       </div>
 
+      {/* Admin-Only Closed Beta Invite & Request Queue Manager */}
+      {!isDemoMode && isAdminEmail(currentUser?.email) && (
+        <AdminBetaManager adminEmail={currentUser?.email} />
+      )}
+
+      {/* Admin-Only Public Read-Only Demo Snapshot Publisher */}
+      {!isDemoMode && isAdminEmail(currentUser?.email) && (
+        <div
+          id="admin-public-demo-card"
+          className="p-5 rounded-2xl bg-gradient-to-br from-orange-950/35 via-slate-900 to-slate-950 border-2 border-orange-500/50 space-y-4 font-mono shadow-xl"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start sm:items-center gap-3.5">
+              <div className="p-3 bg-orange-500/15 text-orange-400 rounded-2xl border border-orange-500/40 shrink-0">
+                <Globe className="w-7 h-7" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2 mb-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider bg-orange-500/20 text-orange-300 border border-orange-500/40 px-2 py-0.5 rounded-full">
+                    Admin Only
+                  </span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider bg-slate-800 text-slate-300 border border-slate-700 px-2 py-0.5 rounded-full">
+                    GPS Mask: {MASK_DEMO_GPS ? 'ON (Privacy Offset)' : 'OFF (Real Locations)'}
+                  </span>
+                </div>
+                <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
+                  Public Read-Only Demo Snapshot
+                </h2>
+                <p className="text-xs text-slate-300 font-sans leading-relaxed mt-0.5">
+                  Publishes only your <span className="font-bold text-white">{photoLoggedCount} photo-logged catch(es)</span> into the read-only <code className="text-orange-300">public_demo_catches</code> collection &amp; <code className="text-orange-300">demo-photos/</code> storage folder (with your private <code className="text-slate-200">userId</code> stripped) for visitors coming from davidscottshetley.com.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                id="btn-sync-to-public-demo"
+                onClick={handleSyncPublicDemo}
+                disabled={isSyncingPublicDemo}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#F97316] hover:bg-orange-500 text-white font-black text-xs shadow-lg transition active:scale-95 cursor-pointer disabled:opacity-60"
+              >
+                {isSyncingPublicDemo ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>SYNCING DEMO...</span>
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw className="w-4 h-4" />
+                    <span>SYNC TO PUBLIC DEMO</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                id="btn-copy-public-demo-url"
+                onClick={handleCopyPublicDemoLink}
+                className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-orange-300 border border-orange-500/30 font-bold text-xs transition cursor-pointer"
+                title="Copy shareable /?demo=true URL"
+              >
+                {copiedDemoLink ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                <span>{copiedDemoLink ? 'Link Copied!' : 'Copy /?demo=true Link'}</span>
+              </button>
+            </div>
+          </div>
+
+          {isSyncingPublicDemo && publicDemoProgress && (
+            <div className="p-3.5 rounded-xl bg-orange-950/60 border border-orange-500/50 text-xs space-y-2 animate-in fade-in">
+              <div className="flex items-center justify-between text-orange-300 font-bold">
+                <span className="flex items-center gap-1.5">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-orange-400" />
+                  <span>
+                    {publicDemoProgress.total > 0
+                      ? `Publishing ${publicDemoProgress.current} of ${publicDemoProgress.total}`
+                      : 'Preparing Public Demo Snapshot...'}
+                  </span>
+                </span>
+                <span className="text-white">{publicDemoProgress.species}</span>
+              </div>
+              {publicDemoProgress.total > 0 && (
+                <div className="w-full bg-slate-900 rounded-full h-2 overflow-hidden border border-slate-700">
+                  <div
+                    className="bg-orange-400 h-full transition-all duration-150"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round((publicDemoProgress.current / publicDemoProgress.total) * 100)
+                      )}%`,
+                    }}
+                  />
+                </div>
+              )}
+              <p className="text-[11px] text-slate-300 font-sans">{publicDemoProgress.message}</p>
+            </div>
+          )}
+
+          {publicDemoError && (
+            <div className="p-3 rounded-xl bg-red-950/70 border border-red-500/60 text-red-200 text-xs flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              <span>{publicDemoError}</span>
+            </div>
+          )}
+
+          {publicDemoResult && (
+            <div className="p-3.5 rounded-xl bg-emerald-950/75 border border-emerald-500/50 text-emerald-200 text-xs space-y-1.5 animate-in fade-in">
+              <div className="flex items-center gap-2 font-bold text-emerald-300">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>
+                  Public Demo updated: {publicDemoResult.syncedCount} photo-logged catch(es) live ·{' '}
+                  {publicDemoResult.skippedNoPhoto} skipped (no photo) ·{' '}
+                  {publicDemoResult.removedStale} stale removed
+                  {publicDemoResult.failedCount > 0 ? ` · ${publicDemoResult.failedCount} failed` : ''}
+                </span>
+              </div>
+              {publicDemoResult.demoStorageCopiedCount > 0 && (
+                <p className="text-[11px] text-emerald-200/90 font-sans">
+                  Copied {publicDemoResult.demoStorageCopiedCount} photo(s) into Firebase Storage <code className="text-emerald-300">demo-photos/</code>.
+                </p>
+              )}
+              {publicDemoResult.fallbackUrlCount > 0 && (
+                <p className="text-[11px] text-amber-200 font-sans">
+                  Note: {publicDemoResult.fallbackUrlCount} photo(s) used existing permanent Firebase Storage download URLs. Publish <code className="text-amber-300">storage.rules</code> in Firebase Console &rarr; Storage &rarr; Rules to store copies under <code className="text-amber-300">demo-photos/</code>.
+                </p>
+              )}
+              {publicDemoResult.errors.length > 0 && (
+                <p className="text-[11px] text-amber-300 font-sans">
+                  Details: {publicDemoResult.errors.slice(0, 3).join(' • ')}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Offline Storage & Backup Management */}
       <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-4 font-mono">
         <h2 className="text-sm font-extrabold uppercase text-slate-200 flex items-center gap-2">
@@ -921,7 +1203,12 @@ Answer:
                 <HardDrive className="w-3 h-3 text-sky-400" />
                 Device Offline Storage
               </span>
-              {storageHealth?.isPersisted ? (
+              {isDemoMode ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-300 border border-orange-500/30 text-[10px] font-bold">
+                  <Lock className="w-3 h-3" />
+                  Read-Only Demo
+                </span>
+              ) : storageHealth?.isPersisted ? (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold">
                   <ShieldCheck className="w-3 h-3" />
                   Protected
@@ -931,6 +1218,10 @@ Answer:
                   type="button"
                   disabled={isRequestingPersist}
                   onClick={async () => {
+                    if (isDemoMode) {
+                      onDemoIntercept?.('Storage Protection Settings');
+                      return;
+                    }
                     setIsRequestingPersist(true);
                     await requestPersistentStorage();
                     await refreshStorageHealth();
@@ -943,17 +1234,21 @@ Answer:
               )}
             </div>
             <div className="text-base font-black text-white">
-              {storageHealth
+              {isDemoMode
+                ? '0.0 MB local (no writes)'
+                : storageHealth
                 ? `${(storageHealth.usageBytes / (1024 * 1024)).toFixed(1)} MB used`
                 : 'Checking...'}
-              {storageHealth && storageHealth.quotaBytes > 0 && (
+              {!isDemoMode && storageHealth && storageHealth.quotaBytes > 0 && (
                 <span className="text-xs font-semibold text-slate-400 ml-1.5">
                   / {(storageHealth.quotaBytes / (1024 * 1024 * 1024)).toFixed(1)} GB cap
                 </span>
               )}
             </div>
             <p className="text-[11px] text-slate-400 font-sans">
-              {storageHealth
+              {isDemoMode
+                ? 'Public Demo Mode streams directly from Firebase read-only snapshot without touching local IndexedDB.'
+                : storageHealth
                 ? `${storageHealth.photoCount} offline photo(s) cached (${(storageHealth.photoBytes / (1024 * 1024)).toFixed(2)} MB) • Syncs to Firebase Cloud Storage when online.`
                 : 'IndexedDB photo outbox + 50-mile offline map tiles.'}
             </p>
@@ -989,6 +1284,10 @@ Answer:
             type="button"
             disabled={isRepairingPhotos}
             onClick={async () => {
+              if (isDemoMode) {
+                onDemoIntercept?.('Repair Local Photos');
+                return;
+              }
               setIsRepairingPhotos(true);
               setPhotoRepairStatus(null);
               try {
@@ -1021,7 +1320,13 @@ Answer:
         <div className="flex flex-wrap gap-2 pt-2">
           <button
             type="button"
-            onClick={() => exportCatchesToCsv(catches)}
+            onClick={() => {
+              if (isDemoMode) {
+                onDemoIntercept?.('Export CSV');
+                return;
+              }
+              exportCatchesToCsv(catches);
+            }}
             className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-400 border border-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
           >
             <FileSpreadsheet className="w-4 h-4" />
@@ -1030,7 +1335,13 @@ Answer:
 
           <button
             type="button"
-            onClick={() => exportCatchesToJson(catches)}
+            onClick={() => {
+              if (isDemoMode) {
+                onDemoIntercept?.('Export JSON Backup');
+                return;
+              }
+              exportCatchesToJson(catches);
+            }}
             className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-400 border border-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
           >
             <Download className="w-4 h-4" />
@@ -1039,7 +1350,13 @@ Answer:
 
           <button
             type="button"
-            onClick={() => jsonImportRef.current?.click()}
+            onClick={() => {
+              if (isDemoMode) {
+                onDemoIntercept?.('Restore JSON Backup');
+                return;
+              }
+              jsonImportRef.current?.click();
+            }}
             className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
           >
             <Upload className="w-4 h-4" />
@@ -1056,6 +1373,10 @@ Answer:
           <button
             type="button"
             onClick={() => {
+              if (isDemoMode) {
+                onDemoIntercept?.('Clear All Logs');
+                return;
+              }
               if (window.confirm('Are you sure you want to delete ALL catch logs and wipe the database? This action cannot be undone.')) {
                 onClearAllCatches();
               }
@@ -1068,8 +1389,14 @@ Answer:
 
           <button
             type="button"
-            onClick={onResetCatches}
-            className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-bold transition flex items-center gap-1.5"
+            onClick={() => {
+              if (isDemoMode) {
+                onDemoIntercept?.('Load Sample Catches');
+                return;
+              }
+              onResetCatches();
+            }}
+            className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
           >
             <RotateCcw className="w-4 h-4 text-orange-400" />
             <span>Load Demo Samples</span>

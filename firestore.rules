@@ -7,17 +7,46 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Helper functions
+    // Core primitive helpers
     function isSignedIn() {
       return request.auth != null;
     }
 
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() > 3
+        && request.auth.token.email.size() <= 120;
+    }
+
+    // Permanent verified admin (bootstrapped fallback so admin can never be locked out)
+    function isAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email.lower() == 'davidscottshetley@gmail.com';
+    }
+
+    // Live Closed Beta allowlist: permanent admin OR active document in /beta_invites/{email}
+    function isBetaAllowed() {
+      return isVerifiedUser() && (
+        request.auth.token.email.lower() == 'davidscottshetley@gmail.com'
+        || exists(/databases/$(database)/documents/beta_invites/$(request.auth.token.email.lower()))
+      );
+    }
+
     function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+      return isBetaAllowed() && request.auth.uid == userId;
     }
 
     function isValidId(id) {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailDocId(id) {
+      return id is string
+        && id.size() >= 5
+        && id.size() <= 120
+        && id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
     }
 
     function incoming() {
@@ -28,53 +57,271 @@ service cloud.firestore {
       return resource.data;
     }
 
-    // Validation for User Profile
+    // Validation Blueprint: User Profile
     function isValidUserProfile(data, userId) {
-      return data.uid == userId &&
-        data.email is string &&
-        data.email.size() > 3 && data.email.size() <= 120 &&
-        (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 100)) &&
-        (!('photoURL' in data) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 2000));
+      return data.keys().hasAll(['uid', 'email'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'createdAt', 'lastActiveAt'])
+        && data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128
+        && data.uid == userId && data.uid == request.auth.uid
+        && data.email is string && data.email.size() > 3 && data.email.size() <= 120
+        && data.email.lower() == request.auth.token.email.lower()
+        && (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 100))
+        && (!('photoURL' in data) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 2000))
+        && (!('createdAt' in data) || data.createdAt == null || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!('lastActiveAt' in data) || data.lastActiveAt == null || (data.lastActiveAt is string && data.lastActiveAt.size() <= 64));
     }
 
-    // Validation for Catch Record - resilient to nulls, ints, floats, and optional telemetry
-    function isValidCatch(data, userId) {
-      return data.userId == userId &&
-        data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
-        (data.lat is number || data.lat is int) &&
-        (data.lon is number || data.lon is int) &&
-        (!('species' in data) || data.species == null || (data.species is string && data.species.size() <= 150)) &&
-        (!('mode' in data) || data.mode == null || (data.mode is string && data.mode.size() <= 20)) &&
-        (!('isBait' in data) || data.isBait == null || data.isBait is bool) &&
-        (!('weightLbs' in data) || data.weightLbs == null || (data.weightLbs is number && data.weightLbs >= 0 && data.weightLbs <= 500) || (data.weightLbs is int && data.weightLbs >= 0 && data.weightLbs <= 500)) &&
-        (!('lengthInches' in data) || data.lengthInches == null || (data.lengthInches is number && data.lengthInches >= 0 && data.lengthInches <= 200) || (data.lengthInches is int && data.lengthInches >= 0 && data.lengthInches <= 200)) &&
-        (!('waterDepthFeet' in data) || data.waterDepthFeet == null || (data.waterDepthFeet is number && data.waterDepthFeet >= 0 && data.waterDepthFeet <= 500) || (data.waterDepthFeet is int && data.waterDepthFeet >= 0 && data.waterDepthFeet <= 500)) &&
-        (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 10000)) &&
-        (!('photoUrl' in data) || data.photoUrl == null || data.photoUrl is string) &&
-        (!('baitRig' in data) || data.baitRig == null || data.baitRig is string) &&
-        (!('presentation' in data) || data.presentation == null || data.presentation is string) &&
-        (!('current' in data) || data.current == null || data.current is string) &&
-        (!('bottomStructure' in data) || data.bottomStructure == null || data.bottomStructure is string) &&
-        (!('waterClarity' in data) || data.waterClarity == null || data.waterClarity is string) &&
-        (!('title' in data) || data.title == null || data.title is string) &&
-        (!('accuracyMeters' in data) || data.accuracyMeters == null || data.accuracyMeters is number || data.accuracyMeters is int) &&
-        (!('environmentalSnapshot' in data) || data.environmentalSnapshot == null || data.environmentalSnapshot is map);
+    // Validation Blueprint: Private Catch Record
+    function isValidCatch(data, userId, catchId) {
+      return data.keys().hasAll(['id', 'userId', 'timestamp', 'lat', 'lon'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'timestamp', 'lat', 'lon', 'accuracyMeters', 'mode',
+          'species', 'isBait', 'baitRig', 'presentation', 'waterDepthFeet',
+          'current', 'bottomStructure', 'waterClarity', 'weightLbs',
+          'lengthInches', 'notes', 'photoUrl', 'photoBlobId', 'photoFit',
+          'photoPosition', 'photoRotation', 'photoSizeBytes', 'title',
+          'environmentalSnapshot', 'isSynced', 'syncedAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128
+        && data.userId == userId && data.userId == request.auth.uid
+        && data.id is string && data.id == catchId && isValidId(data.id)
+        && (data.timestamp is int || data.timestamp is float)
+        && (data.lat is int || data.lat is float) && data.lat >= -90 && data.lat <= 90
+        && (data.lon is int || data.lon is float) && data.lon >= -180 && data.lon <= 180
+        && (!('species' in data) || data.species == null || (data.species is string && data.species.size() <= 150))
+        && (!('mode' in data) || data.mode == null || (data.mode is string && data.mode.size() <= 20 && data.mode in ['boat', 'bank']))
+        && (!('isBait' in data) || data.isBait == null || data.isBait is bool)
+        && (!('weightLbs' in data) || data.weightLbs == null || ((data.weightLbs is int || data.weightLbs is float) && data.weightLbs >= 0 && data.weightLbs <= 500))
+        && (!('lengthInches' in data) || data.lengthInches == null || ((data.lengthInches is int || data.lengthInches is float) && data.lengthInches >= 0 && data.lengthInches <= 200))
+        && (!('waterDepthFeet' in data) || data.waterDepthFeet == null || ((data.waterDepthFeet is int || data.waterDepthFeet is float) && data.waterDepthFeet >= 0 && data.waterDepthFeet <= 500))
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 10000))
+        && (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 950000))
+        && (!('photoBlobId' in data) || data.photoBlobId == null || (data.photoBlobId is string && data.photoBlobId.size() <= 150))
+        && (!('photoFit' in data) || data.photoFit == null || (data.photoFit is string && data.photoFit.size() <= 20))
+        && (!('photoPosition' in data) || data.photoPosition == null || (data.photoPosition is string && data.photoPosition.size() <= 20))
+        && (!('photoRotation' in data) || data.photoRotation == null || ((data.photoRotation is int || data.photoRotation is float) && data.photoRotation >= 0 && data.photoRotation <= 360))
+        && (!('photoSizeBytes' in data) || data.photoSizeBytes == null || ((data.photoSizeBytes is int || data.photoSizeBytes is float) && data.photoSizeBytes >= 0 && data.photoSizeBytes <= 10485760))
+        && (!('baitRig' in data) || data.baitRig == null || (data.baitRig is string && data.baitRig.size() <= 200))
+        && (!('presentation' in data) || data.presentation == null || (data.presentation is string && data.presentation.size() <= 200))
+        && (!('current' in data) || data.current == null || (data.current is string && data.current.size() <= 100))
+        && (!('bottomStructure' in data) || data.bottomStructure == null || (data.bottomStructure is string && data.bottomStructure.size() <= 100))
+        && (!('waterClarity' in data) || data.waterClarity == null || (data.waterClarity is string && data.waterClarity.size() <= 100))
+        && (!('title' in data) || data.title == null || (data.title is string && data.title.size() <= 200))
+        && (!('accuracyMeters' in data) || data.accuracyMeters == null || ((data.accuracyMeters is int || data.accuracyMeters is float) && data.accuracyMeters >= 0 && data.accuracyMeters <= 50000))
+        && (!('environmentalSnapshot' in data) || data.environmentalSnapshot == null || data.environmentalSnapshot is map)
+        && (!('isSynced' in data) || data.isSynced == null || data.isSynced is bool)
+        && (!('syncedAt' in data) || data.syncedAt == null || data.syncedAt is int || data.syncedAt is float)
+        && (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
-    // Match /users/{userId}
+    // Validation Blueprint: Public Read-Only Demo Catch (photo-logged only, private userId stripped)
+    function isValidPublicDemoCatch(data, catchId) {
+      return data.keys().hasAll(['id', 'timestamp', 'lat', 'lon', 'photoUrl'])
+        && !('userId' in data)
+        && data.keys().hasOnly([
+          'id', 'timestamp', 'lat', 'lon', 'accuracyMeters', 'mode',
+          'species', 'baitRig', 'presentation', 'waterDepthFeet',
+          'current', 'bottomStructure', 'waterClarity', 'weightLbs',
+          'lengthInches', 'notes', 'photoUrl', 'photoFit',
+          'photoPosition', 'photoRotation', 'title',
+          'environmentalSnapshot', 'updatedAt', 'demoSyncedAt'
+        ])
+        && data.id is string && data.id == catchId && isValidId(data.id)
+        && (data.timestamp is int || data.timestamp is float)
+        && (data.lat is int || data.lat is float) && data.lat >= -90 && data.lat <= 90
+        && (data.lon is int || data.lon is float) && data.lon >= -180 && data.lon <= 180
+        && data.photoUrl is string
+        && data.photoUrl.size() > 10
+        && data.photoUrl.size() <= 2048
+        && data.photoUrl.matches('^https://.*')
+        && (!('species' in data) || data.species == null || (data.species is string && data.species.size() <= 150))
+        && (!('mode' in data) || data.mode == null || (data.mode is string && data.mode.size() <= 20 && data.mode in ['boat', 'bank']))
+        && (!('weightLbs' in data) || data.weightLbs == null || ((data.weightLbs is int || data.weightLbs is float) && data.weightLbs >= 0 && data.weightLbs <= 500))
+        && (!('lengthInches' in data) || data.lengthInches == null || ((data.lengthInches is int || data.lengthInches is float) && data.lengthInches >= 0 && data.lengthInches <= 200))
+        && (!('waterDepthFeet' in data) || data.waterDepthFeet == null || ((data.waterDepthFeet is int || data.waterDepthFeet is float) && data.waterDepthFeet >= 0 && data.waterDepthFeet <= 500))
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 10000))
+        && (!('photoFit' in data) || data.photoFit == null || (data.photoFit is string && data.photoFit.size() <= 20))
+        && (!('photoPosition' in data) || data.photoPosition == null || (data.photoPosition is string && data.photoPosition.size() <= 20))
+        && (!('photoRotation' in data) || data.photoRotation == null || ((data.photoRotation is int || data.photoRotation is float) && data.photoRotation >= 0 && data.photoRotation <= 360))
+        && (!('baitRig' in data) || data.baitRig == null || (data.baitRig is string && data.baitRig.size() <= 200))
+        && (!('presentation' in data) || data.presentation == null || (data.presentation is string && data.presentation.size() <= 200))
+        && (!('current' in data) || data.current == null || (data.current is string && data.current.size() <= 100))
+        && (!('bottomStructure' in data) || data.bottomStructure == null || (data.bottomStructure is string && data.bottomStructure.size() <= 100))
+        && (!('waterClarity' in data) || data.waterClarity == null || (data.waterClarity is string && data.waterClarity.size() <= 100))
+        && (!('title' in data) || data.title == null || (data.title is string && data.title.size() <= 200))
+        && (!('accuracyMeters' in data) || data.accuracyMeters == null || ((data.accuracyMeters is int || data.accuracyMeters is float) && data.accuracyMeters >= 0 && data.accuracyMeters <= 50000))
+        && (!('environmentalSnapshot' in data) || data.environmentalSnapshot == null || data.environmentalSnapshot is map)
+        && (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is string && data.updatedAt.size() <= 64))
+        && (!('demoSyncedAt' in data) || data.demoSyncedAt == null || (data.demoSyncedAt is string && data.demoSyncedAt.size() <= 64));
+    }
+
+    // Validation Blueprint: Live Beta Invite (keyed by lowercase email)
+    function isValidBetaInvite(data, inviteEmail) {
+      return data.keys().hasAll(['email', 'approvedBy', 'approvedAt'])
+        && data.keys().hasOnly([
+          'email', 'name', 'homeWaters', 'fishingSocial',
+          'notes', 'approvedBy', 'approvedAt', 'updatedAt'
+        ])
+        && isValidEmailDocId(data.email)
+        && data.email == inviteEmail
+        && data.approvedBy is string && data.approvedBy.size() >= 5 && data.approvedBy.size() <= 120
+        && data.approvedAt is string && data.approvedAt.size() >= 10 && data.approvedAt.size() <= 64
+        && (!('name' in data) || data.name == null || (data.name is string && data.name.size() <= 100))
+        && (!('homeWaters' in data) || data.homeWaters == null || (data.homeWaters is string && data.homeWaters.size() <= 150))
+        && (!('fishingSocial' in data) || data.fishingSocial == null || (data.fishingSocial is string && data.fishingSocial.size() <= 300))
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 500))
+        && (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    // Validation Blueprint: Inbound Beta Access Request
+    function isValidBetaRequest(data, requestId) {
+      return data.keys().hasAll([
+          'id', 'email', 'name', 'homeWaters', 'fishingStyle',
+          'phoneType', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'email', 'name', 'homeWaters', 'fishingStyle', 'phoneType',
+          'fishingFrequency', 'fishingSocial', 'noFishingSocial', 'referralSource',
+          'targetSpecies', 'futureSpecies', 'notes', 'status',
+          'createdAt', 'reviewedAt', 'reviewedBy'
+        ])
+        && data.id is string && data.id == requestId && isValidId(data.id)
+        && isValidEmailDocId(data.email)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.homeWaters is string && data.homeWaters.size() >= 2 && data.homeWaters.size() <= 150
+        && data.fishingStyle is string && data.fishingStyle.size() <= 20
+        && data.fishingStyle in ['boat', 'bank', 'kayak', 'mix']
+        && data.phoneType is string && data.phoneType.size() <= 20
+        && data.phoneType in ['iphone', 'android']
+        && (!('fishingFrequency' in data) || data.fishingFrequency == null || (
+          data.fishingFrequency is string
+          && data.fishingFrequency.size() <= 30
+          && data.fishingFrequency in ['occasional', 'weekly', 'frequent', 'guide_tournament']
+        ))
+        && (!('noFishingSocial' in data) || data.noFishingSocial is bool)
+        && (!('fishingSocial' in data) || data.fishingSocial == null || (data.fishingSocial is string && data.fishingSocial.size() <= 300))
+        && (!('referralSource' in data) || data.referralSource == null || (data.referralSource is string && data.referralSource.size() <= 300))
+        && (
+          (('noFishingSocial' in data && data.noFishingSocial == true)
+            && ('referralSource' in data) && data.referralSource is string && data.referralSource.size() >= 2)
+          || ((!('noFishingSocial' in data) || data.noFishingSocial == false)
+            && ('fishingSocial' in data) && data.fishingSocial is string && data.fishingSocial.size() >= 2)
+        )
+        && (!('targetSpecies' in data) || data.targetSpecies == null || (
+          data.targetSpecies is list
+          && data.targetSpecies.size() <= 6
+          && (data.targetSpecies.size() == 0 || (data.targetSpecies[0] is string && data.targetSpecies[0].size() <= 50))
+        ))
+        && (!('futureSpecies' in data) || data.futureSpecies == null || (data.futureSpecies is string && data.futureSpecies.size() <= 200))
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 1000))
+        && data.status is string && data.status.size() <= 20
+        && data.status in ['pending', 'approved', 'dismissed']
+        && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 64
+        && (!('reviewedAt' in data) || data.reviewedAt == null || (data.reviewedAt is string && data.reviewedAt.size() <= 64))
+        && (!('reviewedBy' in data) || data.reviewedBy == null || (data.reviewedBy is string && data.reviewedBy.size() <= 120));
+    }
+
+    // Live Closed Beta Allowlist Collection
+    // Verified users can check ONLY their own email doc; admin manages the full list.
+    match /beta_invites/{inviteEmail} {
+      allow get: if isValidEmailDocId(inviteEmail) && (
+        isAdmin()
+        || (isVerifiedUser() && request.auth.token.email.lower() == inviteEmail)
+      );
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidEmailDocId(inviteEmail)
+        && isValidBetaInvite(incoming(), inviteEmail)
+        && incoming().approvedBy == request.auth.token.email.lower();
+      allow update: if isAdmin()
+        && isValidEmailDocId(inviteEmail)
+        && isValidBetaInvite(incoming(), inviteEmail)
+        && incoming().email == existing().email
+        && incoming().approvedBy == request.auth.token.email.lower()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'homeWaters', 'fishingSocial', 'notes', 'approvedBy', 'approvedAt', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidEmailDocId(inviteEmail);
+    }
+
+    // Inbound Closed Beta Access Request Queue
+    // Public visitors may only create strictly validated 'pending' requests;
+    // reading, listing, reviewing, and deleting are strictly admin-only.
+    match /beta_requests/{requestId} {
+      allow get: if isAdmin() && isValidId(requestId);
+      allow list: if isAdmin();
+      allow create: if isValidId(requestId)
+        && isValidBetaRequest(incoming(), requestId)
+        && incoming().status == 'pending'
+        && !('reviewedAt' in incoming())
+        && !('reviewedBy' in incoming());
+      allow update: if isAdmin()
+        && isValidId(requestId)
+        && isValidBetaRequest(incoming(), requestId)
+        && incoming().id == existing().id
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'reviewedAt', 'reviewedBy'
+        ]);
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // Private User Profiles & Catches: strictly restricted to allowlisted beta owner
     match /users/{userId} {
-      allow get: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
       allow create: if isOwner(userId) && isValidId(userId) && isValidUserProfile(incoming(), userId);
-      allow update: if isOwner(userId) && isValidUserProfile(incoming(), userId) && incoming().uid == existing().uid;
-      allow delete: if isOwner(userId);
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'email', 'displayName', 'photoURL', 'createdAt', 'lastActiveAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(userId);
 
-      // Match /users/{userId}/catches/{catchId}
+      // Private per-user catches subcollection
       match /catches/{catchId} {
-        allow get, list: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidId(catchId) && isValidCatch(incoming(), userId);
-        allow update: if isOwner(userId) && isValidCatch(incoming(), userId) && incoming().userId == existing().userId;
-        allow delete: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(catchId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(catchId) && isValidCatch(incoming(), userId, catchId);
+        allow update: if isOwner(userId)
+          && isValidId(catchId)
+          && isValidCatch(incoming(), userId, catchId)
+          && incoming().userId == existing().userId
+          && incoming().id == existing().id
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'timestamp', 'lat', 'lon', 'accuracyMeters', 'mode',
+            'species', 'isBait', 'baitRig', 'presentation', 'waterDepthFeet',
+            'current', 'bottomStructure', 'waterClarity', 'weightLbs',
+            'lengthInches', 'notes', 'photoUrl', 'photoBlobId', 'photoFit',
+            'photoPosition', 'photoRotation', 'photoSizeBytes', 'title',
+            'environmentalSnapshot', 'isSynced', 'syncedAt', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(catchId);
       }
+    }
+
+    // Public Read-Only Demo Snapshot (photo-logged catches only, no userId)
+    // Unauthenticated visitors and non-admin users have strictly read-only access (write denied).
+    // Verified admin (davidscottshetley@gmail.com) may publish/update/clean snapshots via Settings.
+    match /public_demo_catches/{catchId} {
+      allow get, list: if true;
+      allow create: if isAdmin() && isValidId(catchId) && isValidPublicDemoCatch(incoming(), catchId);
+      allow update: if isAdmin()
+        && isValidId(catchId)
+        && isValidPublicDemoCatch(incoming(), catchId)
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'timestamp', 'lat', 'lon', 'accuracyMeters', 'mode',
+          'species', 'baitRig', 'presentation', 'waterDepthFeet',
+          'current', 'bottomStructure', 'waterClarity', 'weightLbs',
+          'lengthInches', 'notes', 'photoUrl', 'photoFit',
+          'photoPosition', 'photoRotation', 'title',
+          'environmentalSnapshot', 'updatedAt', 'demoSyncedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(catchId);
     }
   }
 }

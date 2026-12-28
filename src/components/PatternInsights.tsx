@@ -25,6 +25,8 @@ import {
   Sunset,
   Compass,
   BookOpen,
+  Calendar,
+  MapPin,
 } from 'lucide-react';
 import {
   CatchLog,
@@ -37,6 +39,8 @@ import {
 import { normalizeBaitName } from '../utils/baitNormalizer';
 import { calculateSunTimes } from '../utils/solunar';
 import { TacticalGameplan } from './TacticalGameplan';
+import { CatchesOverTime } from './CatchesOverTime';
+import { ProvenSpotsView, ViewSpotOnMapRequest } from './ProvenSpotsView';
 import { AboutModal } from './AboutModal';
 
 interface PatternInsightsProps {
@@ -52,6 +56,13 @@ interface PatternInsightsProps {
     current?: CurrentCondition;
   }) => void;
   onOpenGuide?: (section?: string) => void;
+  onSelectCatch?: (catchLog: CatchLog) => void;
+  onViewOnMap?: (filter: {
+    month: number | null;
+    year: number | null;
+    species: string | null;
+  }) => void;
+  onViewSpotOnMap?: (request: ViewSpotOnMapRequest) => void;
 }
 
 interface SpeciesProfile {
@@ -111,8 +122,11 @@ export const PatternInsights: React.FC<PatternInsightsProps> = ({
   liveWeather,
   onDeploySetup,
   onOpenGuide,
+  onSelectCatch,
+  onViewOnMap,
+  onViewSpotOnMap,
 }) => {
-  const [mainView, setMainView] = useState<'gameplan' | 'analytics'>('gameplan');
+  const [mainView, setMainView] = useState<'gameplan' | 'analytics' | 'overtime' | 'spots'>('gameplan');
   const [selectedSpecies, setSelectedSpecies] = useState<string>('all');
   const [trophyOnly, setTrophyOnly] = useState<boolean>(false);
   const [trophyThreshold, setTrophyThreshold] = useState<number>(20); // 20 lbs default trophy line
@@ -386,29 +400,53 @@ export const PatternInsights: React.FC<PatternInsightsProps> = ({
   return (
     <div id="pattern-insights-view" className="max-w-6xl mx-auto p-3 sm:p-6 space-y-6 text-slate-100 font-sans">
       
-      {/* Top Primary Navigation: Gameplan vs. Analytics */}
-      <div className="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl font-mono text-xs">
+      {/* Top Primary Navigation: Gameplan vs. Patterns vs. Over Time vs. Spots */}
+      <div className="grid grid-cols-4 gap-1 sm:gap-2 p-1.5 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl font-mono text-[10px] sm:text-xs">
         <button
           onClick={() => setMainView('gameplan')}
-          className={`flex items-center justify-center gap-2 py-3 px-3 rounded-xl font-extrabold transition-all ${
+          className={`flex items-center justify-center gap-1 sm:gap-2 py-2.5 sm:py-3 px-1.5 sm:px-3 rounded-xl font-extrabold transition-all cursor-pointer ${
             mainView === 'gameplan'
               ? 'bg-gradient-to-r from-amber-500/20 to-orange-500/20 border border-amber-500 text-amber-300 shadow-md scale-[1.01]'
               : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
           }`}
         >
-          <Compass className="w-4 h-4 text-amber-400" />
-          <span>🎯 Today's Tactical Gameplan</span>
+          <Compass className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
+          <span className="truncate">Gameplan</span>
         </button>
         <button
           onClick={() => setMainView('analytics')}
-          className={`flex items-center justify-center gap-2 py-3 px-3 rounded-xl font-extrabold transition-all ${
+          className={`flex items-center justify-center gap-1 sm:gap-2 py-2.5 sm:py-3 px-1.5 sm:px-3 rounded-xl font-extrabold transition-all cursor-pointer ${
             mainView === 'analytics'
               ? 'bg-gradient-to-r from-sky-500/20 to-blue-500/20 border border-sky-500 text-sky-300 shadow-md scale-[1.01]'
               : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
           }`}
         >
-          <BarChart3 className="w-4 h-4 text-sky-400" />
-          <span>📊 Historical Pattern Suite</span>
+          <BarChart3 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-400 shrink-0" />
+          <span className="truncate">Patterns</span>
+        </button>
+        <button
+          id="btn-insights-over-time-tab"
+          onClick={() => setMainView('overtime')}
+          className={`flex items-center justify-center gap-1 sm:gap-2 py-2.5 sm:py-3 px-1.5 sm:px-3 rounded-xl font-extrabold transition-all cursor-pointer ${
+            mainView === 'overtime'
+              ? 'bg-gradient-to-r from-emerald-500/20 to-cyan-500/20 border border-emerald-500 text-emerald-300 shadow-md scale-[1.01]'
+              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
+          }`}
+        >
+          <Calendar className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
+          <span className="truncate">Over Time</span>
+        </button>
+        <button
+          id="btn-insights-proven-spots-tab"
+          onClick={() => setMainView('spots')}
+          className={`flex items-center justify-center gap-1 sm:gap-2 py-2.5 sm:py-3 px-1.5 sm:px-3 rounded-xl font-extrabold transition-all cursor-pointer ${
+            mainView === 'spots'
+              ? 'bg-gradient-to-r from-orange-500/20 to-amber-500/20 border border-orange-500 text-orange-300 shadow-md scale-[1.01]'
+              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
+          }`}
+        >
+          <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-orange-400 shrink-0" />
+          <span className="truncate">Spots</span>
         </button>
       </div>
 
@@ -419,6 +457,18 @@ export const PatternInsights: React.FC<PatternInsightsProps> = ({
           liveWeather={liveWeather}
           onDeploySetup={onDeploySetup}
           onOpenGuide={handleOpenGuide}
+        />
+      ) : mainView === 'overtime' ? (
+        <CatchesOverTime
+          catches={catches}
+          onSelectCatch={onSelectCatch}
+          onViewOnMap={onViewOnMap}
+        />
+      ) : mainView === 'spots' ? (
+        <ProvenSpotsView
+          catches={catches}
+          onSelectCatch={onSelectCatch}
+          onViewSpotOnMap={onViewSpotOnMap}
         />
       ) : (
         <div className="space-y-6">

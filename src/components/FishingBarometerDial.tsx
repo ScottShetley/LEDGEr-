@@ -45,12 +45,139 @@ export type CatfishBiteVerdictLevel = 'PRIME' | 'GOOD' | 'FAIR' | 'TOUGH';
 export interface CatfishPressureVerdict {
   level: CatfishBiteVerdictLevel;
   badgeText: string;
+  shortReason: string;
   summary: string;
   accentHex: string;
   glowRgba: string;
   badgeClass: string;
   podTintClass: string;
   trendTextClass: string;
+}
+
+export type DynamicZoneTone = 'prime' | 'good-low' | 'good-steady' | 'fair' | 'tough';
+
+export interface DynamicDialArcSegment {
+  id: string;
+  tone: DynamicZoneTone;
+  startDeg: number;
+  endDeg: number;
+  fillHex: string;
+  fillOpacity: number;
+  gradientId: string;
+}
+
+/**
+ * Dynamic catfish pressure arc zones driven by the active barometric trend.
+ * Guarantees the live red needle ALWAYS points into a colored zone matching
+ * getCatfishPressureVerdict(inHg, trend) across the tactical map pod, mini dial,
+ * and full Pressure Guide dial:
+ * - Falling: full sweep shifts to PRIME emerald (pre-front feeding frenzy)
+ * - Rising: < 29.75 sky (Good/Low), 29.75–30.10 green (Good), >= 30.10 rose (Tough lockdown)
+ * - Steady: < 29.75 sky (Good/Low), 29.75–30.20 green (Good), > 30.20 amber (Fair high)
+ */
+export function getDynamicCatfishArcZones(
+  trend: 'rising' | 'falling' | 'steady',
+  minDeg: number,
+  maxDeg: number
+): DynamicDialArcSegment[] {
+  const deg2975 = pressureToAngleDeg(29.75); // -23.75°
+  const deg3010 = pressureToAngleDeg(30.1);  // +9.5°
+  const deg3020 = pressureToAngleDeg(30.2);  // +19.0°
+
+  if (trend === 'falling') {
+    return [
+      {
+        id: 'falling-prime-low',
+        tone: 'prime',
+        startDeg: minDeg,
+        endDeg: deg2975,
+        fillHex: '#10b981',
+        fillOpacity: 0.9,
+        gradientId: 'url(#baro-zone-prime-wing)',
+      },
+      {
+        id: 'falling-prime-core',
+        tone: 'prime',
+        startDeg: deg2975,
+        endDeg: deg3020,
+        fillHex: '#34d399',
+        fillOpacity: 0.98,
+        gradientId: 'url(#baro-zone-prime)',
+      },
+      {
+        id: 'falling-prime-high',
+        tone: 'prime',
+        startDeg: deg3020,
+        endDeg: maxDeg,
+        fillHex: '#10b981',
+        fillOpacity: 0.9,
+        gradientId: 'url(#baro-zone-prime-wing)',
+      },
+    ];
+  }
+
+  if (trend === 'rising') {
+    return [
+      {
+        id: 'rising-low-good',
+        tone: 'good-low',
+        startDeg: minDeg,
+        endDeg: deg2975,
+        fillHex: '#38bdf8',
+        fillOpacity: 0.92,
+        gradientId: 'url(#baro-zone-good-low)',
+      },
+      {
+        id: 'rising-mid-good',
+        tone: 'good-steady',
+        startDeg: deg2975,
+        endDeg: deg3010,
+        fillHex: '#10b981',
+        fillOpacity: 0.96,
+        gradientId: 'url(#baro-zone-good-steady)',
+      },
+      {
+        id: 'rising-high-tough',
+        tone: 'tough',
+        startDeg: deg3010,
+        endDeg: maxDeg,
+        fillHex: '#f43f5e',
+        fillOpacity: 0.94,
+        gradientId: 'url(#baro-zone-tough)',
+      },
+    ];
+  }
+
+  // Steady
+  return [
+    {
+      id: 'steady-low-good',
+      tone: 'good-low',
+      startDeg: minDeg,
+      endDeg: deg2975,
+      fillHex: '#38bdf8',
+      fillOpacity: 0.92,
+      gradientId: 'url(#baro-zone-good-low)',
+    },
+    {
+      id: 'steady-mid-good',
+      tone: 'good-steady',
+      startDeg: deg2975,
+      endDeg: deg3020,
+      fillHex: '#10b981',
+      fillOpacity: 0.96,
+      gradientId: 'url(#baro-zone-good-steady)',
+    },
+    {
+      id: 'steady-high-fair',
+      tone: 'fair',
+      startDeg: deg3020,
+      endDeg: maxDeg,
+      fillHex: '#f59e0b',
+      fillOpacity: 0.94,
+      gradientId: 'url(#baro-zone-fair)',
+    },
+  ];
 }
 
 /**
@@ -70,6 +197,7 @@ export function getCatfishPressureVerdict(
     return {
       level: 'PRIME',
       badgeText: '🔥 PRIME',
+      shortReason: 'Falling pressure · Pre-front frenzy',
       summary: 'Pre-frontal drop — peak catfish feeding frenzy',
       accentHex: '#34d399',
       glowRgba: 'rgba(16, 185, 129, 0.45)',
@@ -82,6 +210,7 @@ export function getCatfishPressureVerdict(
     return {
       level: 'TOUGH',
       badgeText: 'TOUGH',
+      shortReason: 'Rising ≥ 30.10 · Post-front lockdown',
       summary: 'Rising high pressure — post-front bluebird lockdown',
       accentHex: '#fb7185',
       glowRgba: 'rgba(244, 63, 94, 0.42)',
@@ -94,6 +223,7 @@ export function getCatfishPressureVerdict(
     return {
       level: 'GOOD',
       badgeText: 'GOOD',
+      shortReason: 'Low < 29.75 · Overcast roaming bite',
       summary: 'Low overcast pressure — roaming catfish bite',
       accentHex: '#38bdf8',
       glowRgba: 'rgba(56, 189, 248, 0.38)',
@@ -106,6 +236,7 @@ export function getCatfishPressureVerdict(
     return {
       level: 'FAIR',
       badgeText: 'FAIR',
+      shortReason: 'High > 30.20 · Deep cover & dawn/dusk',
       summary: 'Prolonged high pressure — focus on deep cover & dawn/dusk',
       accentHex: '#fbbf24',
       glowRgba: 'rgba(245, 158, 11, 0.38)',
@@ -117,6 +248,7 @@ export function getCatfishPressureVerdict(
   return {
     level: 'GOOD',
     badgeText: 'GOOD',
+    shortReason: 'Steady 29.75–30.20 · Reliable bite',
     summary: 'Steady baseline pressure — reliable ledge & channel bite',
     accentHex: '#4ade80',
     glowRgba: 'rgba(74, 222, 128, 0.32)',
@@ -217,30 +349,21 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
 }) => {
   const redAngle = pressureToAngleDeg(pressureInHg);
   const goldAngle = pressureToAngleDeg(referencePressureInHg);
-  const dialCondition = getDialConditionRating(pressureInHg);
+  const verdict = getCatfishPressureVerdict(pressureInHg, trend);
   const deltaInHg = pressureInHg - referencePressureInHg;
-  const absDelta = Math.abs(deltaInHg);
 
-  // Determine which TRAC trend row is currently highlighted
-  const activeTrendRow = useMemo(() => {
-    if (pressureInHg < 29.55) return 'very_low';
-    if (absDelta >= 0.08) return 'rapid';
-    if (trend === 'rising') return 'rising';
-    if (trend === 'falling') return 'falling';
-    return 'unchanging';
-  }, [pressureInHg, absDelta, trend]);
+  // Dynamic catfish arc wedges driven by current trend (needle ALWAYS lands in its matching verdict color)
+  const dynamicZonePaths = useMemo(() => {
+    return getDynamicCatfishArcZones(trend, -104, 104).map((seg) => ({
+      ...seg,
+      path: createAnnularSectorPath(CX, CY, 110, 178, seg.startDeg, seg.endDeg),
+    }));
+  }, [trend]);
 
   // Precompute static dial geometry once
   const dialGeometry = useMemo(() => {
     const bezelPath = createBezelLugsPath(CX, CY);
     const knurledPath = createKnurledCapPath(CX, CY, 22, 20.3, 40);
-
-    // 5 contiguous color-coded fishing zones matching the TRAC dial silhouette
-    const leftPoorPath = createAnnularSectorPath(CX, CY, 113, 178, -104, -31.35);
-    const leftGoodPath = createAnnularSectorPath(CX, CY, 96, 178, -31.35, -20.9);
-    const centerGreatPath = createAnnularSectorPath(CX, CY, 44, 178, -20.9, 39.9);
-    const rightGoodPath = createAnnularSectorPath(CX, CY, 96, 178, 39.9, 87.4);
-    const rightPoorPath = createAnnularSectorPath(CX, CY, 113, 178, 87.4, 104);
 
     // Outer inHg ticks (29.00 to 31.00 in 0.01 steps = 201 ticks)
     const inHgTicks: Array<{
@@ -355,11 +478,6 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
     return {
       bezelPath,
       knurledPath,
-      leftPoorPath,
-      leftGoodPath,
-      centerGreatPath,
-      rightGoodPath,
-      rightPoorPath,
       inHgTicks,
       inHgLabels,
       mbTicks,
@@ -374,13 +492,20 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
       ? '0.00'
       : `${deltaInHg > 0 ? '+' : ''}${deltaInHg.toFixed(2)}`;
 
+  const verdictArrowX =
+    verdict.level === 'PRIME'
+      ? CX + 64
+      : verdict.level === 'TOUGH'
+      ? CX + 68
+      : CX + 58;
+
   return (
     <div className={`relative select-none ${className}`}>
       <svg
         viewBox="0 0 500 500"
         className="w-full h-auto drop-shadow-[0_18px_36px_rgba(0,0,0,0.65)]"
         role="img"
-        aria-label={`Fishing barometer reading ${pressureInHg.toFixed(2)} inches of mercury (${Math.round(pressureHpa)} millibars), condition ${dialCondition}, trend ${trend}`}
+        aria-label={`Fishing barometer reading ${pressureInHg.toFixed(2)} inches of mercury (${Math.round(pressureHpa)} millibars), catfish bite ${verdict.level}, trend ${trend}`}
       >
         <defs>
           {/* Matte rugged rubber bezel gradient */}
@@ -406,18 +531,30 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
             <stop offset="100%" stopColor="#040507" />
           </radialGradient>
 
-          {/* Zone gradients for subtle printed-plate depth */}
-          <radialGradient id="baro-zone-great" cx="50%" cy="45%" r="55%">
-            <stop offset="0%" stopColor="#65c4f4" />
-            <stop offset="100%" stopColor="#4bb0e5" />
+          {/* Dynamic Catfish Condition Zone Gradients (matching tactical map gauge palette) */}
+          <radialGradient id="baro-zone-prime" cx="50%" cy="45%" r="58%">
+            <stop offset="0%" stopColor="#6ee7b7" />
+            <stop offset="100%" stopColor="#10b981" />
           </radialGradient>
-          <radialGradient id="baro-zone-good" cx="50%" cy="45%" r="55%">
-            <stop offset="0%" stopColor="#478fdd" />
-            <stop offset="100%" stopColor="#3576c4" />
+          <radialGradient id="baro-zone-prime-wing" cx="50%" cy="45%" r="58%">
+            <stop offset="0%" stopColor="#34d399" />
+            <stop offset="100%" stopColor="#059669" />
           </radialGradient>
-          <radialGradient id="baro-zone-poor" cx="50%" cy="45%" r="55%">
-            <stop offset="0%" stopColor="#9aa1a8" />
-            <stop offset="100%" stopColor="#7f868d" />
+          <radialGradient id="baro-zone-good-steady" cx="50%" cy="45%" r="58%">
+            <stop offset="0%" stopColor="#4ade80" />
+            <stop offset="100%" stopColor="#16a34a" />
+          </radialGradient>
+          <radialGradient id="baro-zone-good-low" cx="50%" cy="45%" r="58%">
+            <stop offset="0%" stopColor="#7dd3fc" />
+            <stop offset="100%" stopColor="#0ea5e9" />
+          </radialGradient>
+          <radialGradient id="baro-zone-fair" cx="50%" cy="45%" r="58%">
+            <stop offset="0%" stopColor="#fcd34d" />
+            <stop offset="100%" stopColor="#f59e0b" />
+          </radialGradient>
+          <radialGradient id="baro-zone-tough" cx="50%" cy="45%" r="58%">
+            <stop offset="0%" stopColor="#fda4af" />
+            <stop offset="100%" stopColor="#f43f5e" />
           </radialGradient>
 
           {/* Metallic gold reference needle */}
@@ -487,25 +624,25 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
           stroke="#08090c"
           strokeWidth="2"
         />
+        {/* Live Condition Accent Ring (matches Tactical Map Command Pod) */}
         <circle
           cx={CX}
           cy={CY}
           r={194}
           fill="#0a0c10"
-          stroke="#2c313a"
-          strokeWidth="1.5"
+          stroke={verdict.accentHex}
+          strokeOpacity="0.85"
+          strokeWidth="4.5"
         />
 
         {/* 2. Deep Black Dial Faceplate */}
         <circle cx={CX} cy={CY} r={189} fill="url(#baro-dial-bg)" />
 
-        {/* 3. Color-Coded Fishing Condition Wedges */}
-        <g stroke="#0c0f14" strokeWidth="1.35" strokeLinejoin="round">
-          <path d={dialGeometry.leftPoorPath} fill="url(#baro-zone-poor)" />
-          <path d={dialGeometry.leftGoodPath} fill="url(#baro-zone-good)" />
-          <path d={dialGeometry.centerGreatPath} fill="url(#baro-zone-great)" />
-          <path d={dialGeometry.rightGoodPath} fill="url(#baro-zone-good)" />
-          <path d={dialGeometry.rightPoorPath} fill="url(#baro-zone-poor)" />
+        {/* 3. Dynamic Catfish Condition Arc Wedges (shift automatically with trend) */}
+        <g stroke="#080c12" strokeWidth="2.2" strokeLinejoin="round">
+          {dynamicZonePaths.map((seg) => (
+            <path key={seg.id} d={seg.path} fill={seg.gradientId} />
+          ))}
         </g>
 
         {/* Crisp outer rim contour around the colored arc */}
@@ -596,153 +733,169 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
           </text>
         </g>
 
-        {/* 6. Lower Dial Title: Fishing Barometer */}
+        {/* 6. Bold Catfish Bite Verdict + Inline Trend Arrow (matches Tactical Map Gauge) */}
+        <g fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">
+          <text
+            x={CX - 10}
+            y={324}
+            textAnchor="middle"
+            fill={verdict.accentHex}
+            fontSize="30"
+            fontWeight="900"
+            letterSpacing="1.2"
+          >
+            {verdict.level}
+          </text>
+          {/* Vector Trend Arrow beside Verdict */}
+          <g
+            transform={`translate(${verdictArrowX}, 313)`}
+            fill="none"
+            stroke={verdict.accentHex}
+            strokeWidth="3.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            {trend === 'falling' && (
+              <>
+                <line x1="-8" y1="-6.5" x2="8" y2="6.5" />
+                <polyline points="0 6.5 8 6.5 8 -1.5" />
+              </>
+            )}
+            {trend === 'rising' && (
+              <>
+                <line x1="-8" y1="6.5" x2="8" y2="-6.5" />
+                <polyline points="0 -6.5 8 -6.5 8 1.5" />
+              </>
+            )}
+            {trend === 'steady' && <line x1="-8" y1="0" x2="8" y2="0" />}
+          </g>
+        </g>
+
+        {/* 7. Crisp 1-Line Reason Subtitle */}
         <text
           x={CX}
-          y={308}
+          y={341}
           textAnchor="middle"
-          fill="#ffffff"
-          fontSize="26.5"
-          fontWeight="900"
-          fontStyle="italic"
+          fill="#cbd5e1"
+          fontSize="10"
+          fontWeight="600"
           fontFamily="ui-sans-serif, system-ui, -apple-system, sans-serif"
-          letterSpacing="-0.4"
         >
-          Fishing Barometer
+          {verdict.shortReason}
         </text>
 
-        {/* 7. Lower-Left TRAC Trend Legend (Active row subtly illuminated) */}
-        <g fontFamily="ui-sans-serif, system-ui, sans-serif" fontSize="10.2">
-          {/* Rising */}
-          <g fill={activeTrendRow === 'rising' ? '#7dd3fc' : '#d5dde6'} fontWeight={activeTrendRow === 'rising' ? 800 : 600}>
-            <text x="184" y="327" textAnchor="end">Rising</text>
-            <text x="190" y="327" textAnchor="middle" fontSize="8.5">►</text>
-            <text x="197" y="327" textAnchor="start">Best</text>
-          </g>
+        {/* 8. Compact Catfish Zone Key (2x2 high-contrast chips; active rule illuminated) */}
+        <g fontFamily="ui-sans-serif, system-ui, -apple-system, sans-serif">
+          {/* PRIME · Falling */}
+          <rect
+            x="132"
+            y="350"
+            width="114"
+            height="19"
+            rx="9.5"
+            fill={verdict.level === 'PRIME' ? 'rgba(16, 185, 129, 0.22)' : '#121722'}
+            stroke={verdict.level === 'PRIME' ? '#34d399' : '#263042'}
+            strokeWidth={verdict.level === 'PRIME' ? 1.5 : 0.9}
+          />
+          <circle cx="143" cy="359.5" r="3.6" fill="#34d399" />
+          <text
+            x="152"
+            y="360"
+            dominantBaseline="central"
+            fill={verdict.level === 'PRIME' ? '#ffffff' : '#94a3b8'}
+            fontSize="8.8"
+            fontWeight={verdict.level === 'PRIME' ? 800 : 600}
+          >
+            PRIME · Falling
+          </text>
 
-          {/* Rapid Rise/Fall */}
-          <g fill={activeTrendRow === 'rapid' ? '#7dd3fc' : '#d5dde6'} fontWeight={activeTrendRow === 'rapid' ? 800 : 600}>
-            <text x="184" y="341" textAnchor="end">Rapid Rise/Fall</text>
-            <text x="190" y="341" textAnchor="middle" fontSize="8.5">►</text>
-            <text x="197" y="341" textAnchor="start">Good</text>
-          </g>
+          {/* GOOD · Steady/Low */}
+          <rect
+            x="254"
+            y="350"
+            width="114"
+            height="19"
+            rx="9.5"
+            fill={
+              verdict.level === 'GOOD'
+                ? verdict.accentHex === '#38bdf8'
+                  ? 'rgba(56, 189, 248, 0.2)'
+                  : 'rgba(74, 222, 128, 0.2)'
+                : '#121722'
+            }
+            stroke={verdict.level === 'GOOD' ? verdict.accentHex : '#263042'}
+            strokeWidth={verdict.level === 'GOOD' ? 1.5 : 0.9}
+          />
+          <circle
+            cx="265"
+            cy="359.5"
+            r="3.6"
+            fill={verdict.level === 'GOOD' ? verdict.accentHex : '#4ade80'}
+          />
+          <text
+            x="274"
+            y="360"
+            dominantBaseline="central"
+            fill={verdict.level === 'GOOD' ? '#ffffff' : '#94a3b8'}
+            fontSize="8.8"
+            fontWeight={verdict.level === 'GOOD' ? 800 : 600}
+          >
+            GOOD · Steady/Low
+          </text>
 
-          {/* Unchanging */}
-          <g fill={activeTrendRow === 'unchanging' ? '#7dd3fc' : '#d5dde6'} fontWeight={activeTrendRow === 'unchanging' ? 800 : 600}>
-            <text x="184" y="355" textAnchor="end">Unchanging</text>
-            <text x="190" y="355" textAnchor="middle" fontSize="8.5">►</text>
-            <text x="197" y="355" textAnchor="start">Poor</text>
-          </g>
+          {/* FAIR · High >30.2 */}
+          <rect
+            x="132"
+            y="373"
+            width="114"
+            height="19"
+            rx="9.5"
+            fill={verdict.level === 'FAIR' ? 'rgba(245, 158, 11, 0.22)' : '#121722'}
+            stroke={verdict.level === 'FAIR' ? '#fbbf24' : '#263042'}
+            strokeWidth={verdict.level === 'FAIR' ? 1.5 : 0.9}
+          />
+          <circle cx="143" cy="382.5" r="3.6" fill="#fbbf24" />
+          <text
+            x="152"
+            y="383"
+            dominantBaseline="central"
+            fill={verdict.level === 'FAIR' ? '#ffffff' : '#94a3b8'}
+            fontSize="8.8"
+            fontWeight={verdict.level === 'FAIR' ? 800 : 600}
+          >
+            FAIR · High &gt;30.2
+          </text>
 
-          {/* Very Low */}
-          <g fill={activeTrendRow === 'very_low' ? '#7dd3fc' : '#d5dde6'} fontWeight={activeTrendRow === 'very_low' ? 800 : 600}>
-            <text x="184" y="369" textAnchor="end">Very Low</text>
-            <text x="190" y="369" textAnchor="middle" fontSize="8.5">►</text>
-            <text x="197" y="369" textAnchor="start">Poor</text>
-          </g>
-
-          {/* Falling */}
-          <g fill={activeTrendRow === 'falling' ? '#7dd3fc' : '#d5dde6'} fontWeight={activeTrendRow === 'falling' ? 800 : 600}>
-            <text x="184" y="383" textAnchor="end">Falling</text>
-            <text x="190" y="383" textAnchor="middle" fontSize="8.5">►</text>
-            <text x="197" y="383" textAnchor="start">Good</text>
-            <text x="225" y="383" textAnchor="start" fontSize="8.2" fontWeight={activeTrendRow === 'falling' ? 700 : 500}>
-              at first
-            </text>
-            <text x="197" y="393.5" textAnchor="start" fontSize="8.2" fontWeight={activeTrendRow === 'falling' ? 700 : 500}>
-              Changing to Poor
-            </text>
-          </g>
+          {/* TOUGH · Rising ≥30.1 */}
+          <rect
+            x="254"
+            y="373"
+            width="114"
+            height="19"
+            rx="9.5"
+            fill={verdict.level === 'TOUGH' ? 'rgba(244, 63, 94, 0.22)' : '#121722'}
+            stroke={verdict.level === 'TOUGH' ? '#fb7185' : '#263042'}
+            strokeWidth={verdict.level === 'TOUGH' ? 1.5 : 0.9}
+          />
+          <circle cx="265" cy="382.5" r="3.6" fill="#fb7185" />
+          <text
+            x="274"
+            y="383"
+            dominantBaseline="central"
+            fill={verdict.level === 'TOUGH' ? '#ffffff' : '#94a3b8'}
+            fontSize="8.8"
+            fontWeight={verdict.level === 'TOUGH' ? 800 : 600}
+          >
+            TOUGH · Rise ≥30.1
+          </text>
         </g>
 
-        {/* 8. Lower-Right Condition Key (GREAT / GOOD / POOR + GENERAL FISHING CONDITIONS) */}
-        <g fontFamily="ui-sans-serif, system-ui, sans-serif">
-          {/* GREAT bar */}
-          <rect
-            x="257"
-            y="317"
-            width="62"
-            height="18.5"
-            rx="9.25"
-            fill="#56b8eb"
-            stroke={dialCondition === 'GREAT' ? '#ffffff' : 'none'}
-            strokeWidth={dialCondition === 'GREAT' ? 1.8 : 0}
-          />
-          <text
-            x="288"
-            y="326.5"
-            textAnchor="middle"
-            dominantBaseline="central"
-            fill="#090c10"
-            fontSize="11"
-            fontWeight="900"
-            letterSpacing="0.4"
-          >
-            GREAT
-          </text>
-
-          {/* GOOD bar */}
-          <rect
-            x="257"
-            y="339.5"
-            width="62"
-            height="18.5"
-            rx="9.25"
-            fill="#3d84d1"
-            stroke={dialCondition === 'GOOD' ? '#ffffff' : 'none'}
-            strokeWidth={dialCondition === 'GOOD' ? 1.8 : 0}
-          />
-          <text
-            x="288"
-            y="349"
-            textAnchor="middle"
-            dominantBaseline="central"
-            fill="#090c10"
-            fontSize="11"
-            fontWeight="900"
-            letterSpacing="0.4"
-          >
-            GOOD
-          </text>
-
-          {/* POOR bar */}
-          <rect
-            x="257"
-            y="362"
-            width="62"
-            height="18.5"
-            rx="9.25"
-            fill="#8d949b"
-            stroke={dialCondition === 'POOR' ? '#ffffff' : 'none'}
-            strokeWidth={dialCondition === 'POOR' ? 1.8 : 0}
-          />
-          <text
-            x="288"
-            y="371.5"
-            textAnchor="middle"
-            dominantBaseline="central"
-            fill="#090c10"
-            fontSize="11"
-            fontWeight="900"
-            letterSpacing="0.4"
-          >
-            POOR
-          </text>
-
-          {/* Right stacked caption */}
-          <g fill="#e6edf5" fontSize="9.8" fontWeight="700" letterSpacing="0.2">
-            <text x="325" y="339">GENERAL</text>
-            <text x="325" y="352">FISHING</text>
-            <text x="325" y="365">CONDITIONS</text>
-          </g>
-        </g>
-
-        {/* 9. Bottom Live Digital Readout (replaces TRAC brand mark) */}
+        {/* 9. Bottom Live Digital Readout */}
         <g textAnchor="middle" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">
           <text
             x={CX}
-            y={413}
-            fill="#56b8eb"
+            y={411}
+            fill="#f1f5f9"
             fontSize="13.5"
             fontWeight="800"
             letterSpacing="0.3"
@@ -751,9 +904,9 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
           </text>
           <text
             x={CX}
-            y={427.5}
+            y={425.5}
             fill="#94a3b8"
-            fontSize="8.2"
+            fontSize="8.5"
             fontWeight="700"
             letterSpacing="0.6"
           >
@@ -794,16 +947,16 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
             points="247.4,250 252.6,250 250.9,89 249.1,89"
             fill="url(#baro-red-needle)"
           />
-          {/* Iconic wide counterweight tail past center hub */}
+          {/* Compact counterweight tail (keeps lower verdict readout completely unobstructed) */}
           <polygon
-            points="246.8,250 253.2,250 255.2,326 244.8,326"
+            points="246.8,250 253.2,250 254.6,294 245.4,294"
             fill="url(#baro-red-needle)"
           />
           <line
             x1={CX}
             y1={92}
             x2={CX}
-            y2={323}
+            y2={291}
             stroke="#ff8a78"
             strokeOpacity="0.45"
             strokeWidth="0.9"
@@ -812,8 +965,19 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
 
         {/* 12. Machined Knurled Brass Center Knob */}
         <g
-          onClick={onCenterKnobClick}
-          className={onCenterKnobClick ? 'cursor-pointer group' : ''}
+          onClick={
+            onCenterKnobClick
+              ? (e) => {
+                  e.currentTarget.blur();
+                  onCenterKnobClick();
+                }
+              : undefined
+          }
+          className={
+            onCenterKnobClick
+              ? 'cursor-pointer group outline-none focus:outline-none [-webkit-tap-highlight-color:transparent]'
+              : ''
+          }
           role={onCenterKnobClick ? 'button' : undefined}
           tabIndex={onCenterKnobClick ? 0 : undefined}
           aria-label={onCenterKnobClick ? 'Pin gold reference needle to current pressure' : undefined}
@@ -897,14 +1061,15 @@ export const MiniBarometerDial: React.FC<MiniBarometerDialProps> = ({
   const goldAngle = pressureToAngleDeg(referencePressureInHg);
   const verdict = getCatfishPressureVerdict(pressureInHg, trend);
 
+  const miniDynamicZones = useMemo(() => {
+    return getDynamicCatfishArcZones(trend, -108, 108).map((seg) => ({
+      ...seg,
+      path: createAnnularSectorPath(CX, CY, 118, 178, seg.startDeg, seg.endDeg),
+    }));
+  }, [trend]);
+
   const miniGeometry = useMemo(() => {
     const bezelPath = createBezelLugsPath(CX, CY);
-    // Color-coded fishing arc zones (bold thickness for crisp legibility at 56-68px)
-    const leftToughPath = createAnnularSectorPath(CX, CY, 118, 178, -108, -32);
-    const leftFairPath = createAnnularSectorPath(CX, CY, 118, 178, -32, -18);
-    const centerGoodPath = createAnnularSectorPath(CX, CY, 118, 178, -18, 28);
-    const rightFairPath = createAnnularSectorPath(CX, CY, 118, 178, 28, 65);
-    const rightToughPath = createAnnularSectorPath(CX, CY, 118, 178, 65, 108);
 
     // Clean major ticks every 0.20 inHg (29.0 .. 31.0) so they stay sharp when small
     const ticks: Array<{ x1: number; y1: number; x2: number; y2: number; major: boolean; key: number }> = [];
@@ -919,11 +1084,6 @@ export const MiniBarometerDial: React.FC<MiniBarometerDialProps> = ({
 
     return {
       bezelPath,
-      leftToughPath,
-      leftFairPath,
-      centerGoodPath,
-      rightFairPath,
-      rightToughPath,
       ticks,
     };
   }, []);
@@ -980,13 +1140,16 @@ export const MiniBarometerDial: React.FC<MiniBarometerDialProps> = ({
         {/* Deep Dark Dial Face */}
         <circle cx={CX} cy={CY} r={192} fill="url(#mini-baro-face)" />
 
-        {/* High-Visibility Fishing Condition Arc */}
+        {/* Dynamic Catfish Condition Arc (matches needle verdict) */}
         <g stroke="#080c12" strokeWidth="5" strokeLinejoin="round">
-          <path d={miniGeometry.leftToughPath} fill="#f43f5e" fillOpacity="0.88" />
-          <path d={miniGeometry.leftFairPath} fill="#f59e0b" fillOpacity="0.92" />
-          <path d={miniGeometry.centerGoodPath} fill="#10b981" fillOpacity="0.95" />
-          <path d={miniGeometry.rightFairPath} fill="#f59e0b" fillOpacity="0.92" />
-          <path d={miniGeometry.rightToughPath} fill="#f43f5e" fillOpacity="0.88" />
+          {miniDynamicZones.map((seg) => (
+            <path
+              key={seg.id}
+              d={seg.path}
+              fill={seg.fillHex}
+              fillOpacity={seg.fillOpacity}
+            />
+          ))}
         </g>
 
         {/* Crisp Major Scale Ticks */}
@@ -1085,6 +1248,18 @@ export interface BarometerCommandBezelProps {
   referencePressureInHg: number;
   trend: 'rising' | 'falling' | 'steady';
   onOpenPressureGuide: () => void;
+  // Upper Sky & Weather Horizon Arc (tappable -> opens Sun & Lunar Guide)
+  isDaytime?: boolean;
+  skyProgress?: number; // 0.0 (left horizon) .. 0.5 (zenith) .. 1.0 (right horizon)
+  skyPhase?: 'dawn' | 'day' | 'dusk' | 'night';
+  weatherCondition?: 'clear' | 'partly_cloudy' | 'overcast' | 'rain' | 'storm' | 'snow';
+  weatherLabel?: string;
+  moonPhaseName?: string;
+  moonIlluminationPercent?: number;
+  solunarRating?: 'Major' | 'Minor' | 'Inactive';
+  nextEventLabel?: string;
+  onOpenSkyMoonGuide?: () => void;
+  // Lower 3 Curved Bezel Controls
   heatActive: boolean;
   onToggleHeat: () => void;
   activeFiltersCount: number;
@@ -1100,17 +1275,27 @@ export interface BarometerCommandBezelProps {
 
 /**
  * Integrated Marine Helm Command Pod:
- * Combines the live fishing barometer dial at center with a prominent machined
- * metallic lower bezel split into 3 curved arc buttons:
- * - Left-lower bevel (8 o'clock): Catch GPS Heat Map toggle
- * - Bottom-center bevel (6 o'clock): Map Pin Filters drawer
- * - Right-lower bevel (4 o'clock): 50-Mile Offline River Bank dialog
+ * - Upper curved bezel (-82° to +82°): Live Sky & Weather Horizon Arc
+ *   (GPS/UTC Sun by day, accurate Moon phase by night, live clouds/rain/storm,
+ *   plus subtle Solunar bite halo when a Major/Minor feeding window is active).
+ * - Center dial: Live fishing barometer with red + gold needles & inline trend arrow.
+ * - Lower curved bezel: 3 sculpted buttons (Heat Map / Map Pin Filters / 50-Mi Offline).
  */
 export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
   pressureInHg,
   referencePressureInHg,
   trend,
   onOpenPressureGuide,
+  isDaytime = true,
+  skyProgress = 0.5,
+  skyPhase = 'day',
+  weatherCondition = 'clear',
+  weatherLabel = 'Clear Sky',
+  moonPhaseName = 'Waxing Gibbous',
+  moonIlluminationPercent = 65,
+  solunarRating = 'Inactive',
+  nextEventLabel = '',
+  onOpenSkyMoonGuide,
   heatActive,
   onToggleHeat,
   activeFiltersCount,
@@ -1129,9 +1314,18 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
   const goldAngle = pressureToAngleDeg(referencePressureInHg);
   const verdict = getCatfishPressureVerdict(pressureInHg, trend);
 
+  const clampedSkyProgress = Math.max(0, Math.min(1, skyProgress));
+  // Celestial body sweeps cleanly across upper bezel from -62° (left/sunrise) to +62° (right/sunset)
+  const celestialAngle = -62 + clampedSkyProgress * 124;
+  const celestialPos = polarToCartesian(BCX, BCY, 260, celestialAngle);
+
   const geom = useMemo(() => {
-    // Upper solid machined bezel collar (-84 deg to +84 deg)
-    const upperBezelPath = createAnnularSectorPath(BCX, BCY, 214, 304, -84, 84);
+    // Upper Sky & Weather Horizon Arc (-83 deg to +83 deg)
+    const upperBezelPath = createAnnularSectorPath(BCX, BCY, 216, 304, -83, 83);
+    const upperOuterRimPath = createAnnularSectorPath(BCX, BCY, 297, 304, -82, 82);
+    // Subtle golden-hour bite zone bands at Dawn (left) and Dusk (right) edges
+    const dawnGlowPath = createAnnularSectorPath(BCX, BCY, 217, 297, -83, -54);
+    const duskGlowPath = createAnnularSectorPath(BCX, BCY, 217, 297, 54, 83);
 
     // 3 sculpted curved lower bezel buttons (symmetrical across the exposed lower half)
     const heatBezelPath = createAnnularSectorPath(BCX, BCY, 216, 304, 214, 273);
@@ -1148,20 +1342,14 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
     const filterPos = polarToCartesian(BCX, BCY, 259, 180);
     const offlinePos = polarToCartesian(BCX, BCY, 259, 116.5);
 
-    // Subtle decorative grip notches along the upper metallic bezel
-    const upperNotches: Array<{ x1: number; y1: number; x2: number; y2: number; key: number }> = [];
-    for (let deg = -72; deg <= 72; deg += 18) {
-      const p1 = polarToCartesian(BCX, BCY, 266, deg);
-      const p2 = polarToCartesian(BCX, BCY, 294, deg);
-      upperNotches.push({ x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, key: deg });
-    }
-
-    // Inner barometer color-coded fishing arc zones
-    const leftToughPath = createAnnularSectorPath(BCX, BCY, 120, 178, -108, -32);
-    const leftFairPath = createAnnularSectorPath(BCX, BCY, 120, 178, -32, -18);
-    const centerGoodPath = createAnnularSectorPath(BCX, BCY, 120, 178, -18, 28);
-    const rightFairPath = createAnnularSectorPath(BCX, BCY, 120, 178, 28, 65);
-    const rightToughPath = createAnnularSectorPath(BCX, BCY, 120, 178, 65, 108);
+    // Night starfield points along upper arc
+    const nightStars = [
+      { ...polarToCartesian(BCX, BCY, 274, -52), r: 3.2 },
+      { ...polarToCartesian(BCX, BCY, 244, -26), r: 2.5 },
+      { ...polarToCartesian(BCX, BCY, 282, 4), r: 3.4 },
+      { ...polarToCartesian(BCX, BCY, 246, 32), r: 2.6 },
+      { ...polarToCartesian(BCX, BCY, 272, 56), r: 3.0 },
+    ];
 
     // Inner scale ticks (29.0 .. 31.0 every 0.20 inHg)
     const ticks: Array<{ x1: number; y1: number; x2: number; y2: number; major: boolean; key: number }> = [];
@@ -1176,6 +1364,9 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
 
     return {
       upperBezelPath,
+      upperOuterRimPath,
+      dawnGlowPath,
+      duskGlowPath,
       heatBezelPath,
       filterBezelPath,
       offlineBezelPath,
@@ -1185,26 +1376,65 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
       heatPos,
       filterPos,
       offlinePos,
-      upperNotches,
-      leftToughPath,
-      leftFairPath,
-      centerGoodPath,
-      rightFairPath,
-      rightToughPath,
+      nightStars,
       ticks,
     };
   }, []);
 
+  // Dynamic inner barometer arc zones driven by trend (needle always points into matching verdict color)
+  const dynamicBaroZones = useMemo(() => {
+    return getDynamicCatfishArcZones(trend, -108, 108).map((seg) => ({
+      ...seg,
+      path: createAnnularSectorPath(BCX, BCY, 120, 178, seg.startDeg, seg.endDeg),
+    }));
+  }, [trend]);
+
   const isFilterHighlighted = activeFiltersCount > 0 || filterOpen;
   const isOfflineCyan = !isBanking && (offlineReady || offlineOpen);
+
+  // Pick live sky gradient ID based on time-of-day + weather report
+  const skyFillId =
+    weatherCondition === 'storm'
+      ? 'url(#cmd-sky-storm)'
+      : weatherCondition === 'rain' || weatherCondition === 'overcast' || weatherCondition === 'snow'
+      ? isDaytime
+        ? 'url(#cmd-sky-overcast)'
+        : 'url(#cmd-sky-night-cloudy)'
+      : !isDaytime
+      ? 'url(#cmd-sky-night)'
+      : skyPhase === 'dawn'
+      ? 'url(#cmd-sky-dawn)'
+      : skyPhase === 'dusk'
+      ? 'url(#cmd-sky-dusk)'
+      : 'url(#cmd-sky-day)';
+
+  // Solunar active rim highlight on the top arc (clean neutral metal during normal hours)
+  const upperRimFill =
+    solunarRating === 'Major'
+      ? '#34d399'
+      : solunarRating === 'Minor'
+      ? '#fbbf24'
+      : '#94a3b8';
+  const upperRimOpacity = solunarRating === 'Inactive' ? 0.42 : 0.88;
+
+  // Accurate Moon shadow offset for nighttime moon phase disc
+  const moonPhaseLower = moonPhaseName.toLowerCase();
+  const isWaning = moonPhaseLower.includes('waning') || moonPhaseLower.includes('last') || moonPhaseLower.includes('third');
+  const moonIllum = Math.max(0, Math.min(100, moonIlluminationPercent));
+  // Shadow circle offset: 0% -> 0 (fully dark), 50% -> +/-18 (half moon), 100% -> +/-40 (fully lit)
+  const moonShadowShift = (moonIllum / 100) * 38 * (isWaning ? 1 : -1);
+
+  const skyTooltip = `${weatherLabel}${nextEventLabel ? ` · ${nextEventLabel}` : ''} · ${moonPhaseName} (${moonIllum}%)${
+    solunarRating !== 'Inactive' ? ` · ${solunarRating} Bite Window Active` : ''
+  }. Tap for Sun & Lunar Guide.`;
 
   return (
     <div className={`relative select-none ${className}`}>
       <svg
         viewBox="0 0 640 640"
-        className="w-full h-full block overflow-visible"
+        className="w-full h-full block overflow-visible [-webkit-tap-highlight-color:transparent]"
         role="group"
-        aria-label="Marine barometer and tactical map bezel controls"
+        aria-label="Marine barometer, live sky weather arc, and tactical map bezel controls"
       >
         <defs>
           {/* Pronounced machined metallic chassis & lower bevel lighting */}
@@ -1215,15 +1445,51 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
             <stop offset="100%" stopColor="#94a3b8" />
           </linearGradient>
 
+          {/* Dynamic Sky & Weather Horizon Gradients */}
+          <linearGradient id="cmd-sky-day" x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#0369a1" />
+            <stop offset="50%" stopColor="#0284c7" />
+            <stop offset="100%" stopColor="#075985" />
+          </linearGradient>
+          <linearGradient id="cmd-sky-dawn" x1="0%" y1="50%" x2="100%" y2="50%">
+            <stop offset="0%" stopColor="#d97706" />
+            <stop offset="40%" stopColor="#0284c7" />
+            <stop offset="100%" stopColor="#1e3a8a" />
+          </linearGradient>
+          <linearGradient id="cmd-sky-dusk" x1="0%" y1="50%" x2="100%" y2="50%">
+            <stop offset="0%" stopColor="#1e3a8a" />
+            <stop offset="60%" stopColor="#0284c7" />
+            <stop offset="100%" stopColor="#ea580c" />
+          </linearGradient>
+          <linearGradient id="cmd-sky-night" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#0f172a" />
+            <stop offset="50%" stopColor="#1e1b4b" />
+            <stop offset="100%" stopColor="#090d1a" />
+          </linearGradient>
+          <linearGradient id="cmd-sky-overcast" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#475569" />
+            <stop offset="100%" stopColor="#1e293b" />
+          </linearGradient>
+          <linearGradient id="cmd-sky-night-cloudy" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#334155" />
+            <stop offset="100%" stopColor="#0f172a" />
+          </linearGradient>
+          <linearGradient id="cmd-sky-storm" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#1e293b" />
+            <stop offset="100%" stopColor="#090e1a" />
+          </linearGradient>
+
+          <clipPath id="cmd-sky-arc-clip">
+            <path d={geom.upperBezelPath} />
+          </clipPath>
+          <clipPath id="cmd-moon-disc-clip">
+            <circle cx={celestialPos.x} cy={celestialPos.y} r={20} />
+          </clipPath>
+
           <linearGradient id="cmd-bezel-idle" x1="0%" y1="0%" x2="0%" y2="100%">
             <stop offset="0%" stopColor="#334155" />
             <stop offset="55%" stopColor="#1e293b" />
             <stop offset="100%" stopColor="#283548" />
-          </linearGradient>
-
-          <linearGradient id="cmd-bezel-upper" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#263244" />
-            <stop offset="100%" stopColor="#111827" />
           </linearGradient>
 
           <linearGradient id="cmd-bezel-orange" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -1287,18 +1553,261 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
           strokeWidth="2.5"
         />
 
-        {/* 2. Upper Machined Bezel Collar (blends seamlessly into the top info bar) */}
-        <path
-          d={geom.upperBezelPath}
-          fill="url(#cmd-bezel-upper)"
-          stroke="#020617"
-          strokeWidth="5"
-          strokeLinejoin="round"
-        />
-        <g stroke="#64748b" strokeOpacity="0.35" strokeWidth="4" strokeLinecap="round">
-          {geom.upperNotches.map((n) => (
-            <line key={n.key} x1={n.x1} y1={n.y1} x2={n.x2} y2={n.y2} />
-          ))}
+        {/* 2. UPPER BEZEL: LIVE SKY & WEATHER HORIZON ARC (Sun by day, Moon by night + Clouds/Rain/Storm) */}
+        <g
+          role="button"
+          tabIndex={0}
+          aria-label={skyTooltip}
+          onClick={(e) => {
+            e.stopPropagation();
+            e.currentTarget.blur();
+            onOpenSkyMoonGuide?.();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              onOpenSkyMoonGuide?.();
+            }
+          }}
+          className="cursor-pointer group/sky outline-none focus:outline-none [-webkit-tap-highlight-color:transparent]"
+        >
+          <title>{skyTooltip}</title>
+
+          {/* Sky Window Base */}
+          <path
+            d={geom.upperBezelPath}
+            fill={skyFillId}
+            stroke="#020617"
+            strokeWidth="5"
+            strokeLinejoin="round"
+            className="transition-opacity duration-150 group-hover/sky:opacity-92 group-focus-visible/sky:stroke-sky-300"
+          />
+
+          {/* Clipped Sky Contents (Horizon Glows, Stars, Traveling Sun/Moon, Clouds, Rain, Storm) */}
+          <g clipPath="url(#cmd-sky-arc-clip)" pointerEvents="none">
+            {/* Subtle Golden-Hour Dawn & Dusk Horizon Glows during Clear/Partly Cloudy Daylight */}
+            {isDaytime && (weatherCondition === 'clear' || weatherCondition === 'partly_cloudy') && (
+              <>
+                <path d={geom.dawnGlowPath} fill="#f59e0b" fillOpacity="0.28" />
+                <path d={geom.duskGlowPath} fill="#f97316" fillOpacity="0.3" />
+              </>
+            )}
+
+            {/* Crisp Pinpoint Stars at Night (when not heavily overcast/raining) */}
+            {!isDaytime && (weatherCondition === 'clear' || weatherCondition === 'partly_cloudy') && (
+              <g fill="#f8fafc" fillOpacity="0.82">
+                {geom.nightStars.map((st, idx) => (
+                  <circle key={idx} cx={st.x} cy={st.y} r={st.r} />
+                ))}
+              </g>
+            )}
+
+            {/* Traveling Sun (Daytime) OR Accurate Moon Phase Disc (Nighttime) */}
+            {isDaytime ? (
+              <g
+                opacity={
+                  weatherCondition === 'storm'
+                    ? 0.25
+                    : weatherCondition === 'rain' || weatherCondition === 'overcast'
+                    ? 0.45
+                    : 1
+                }
+              >
+                {/* Soft Solar Glow */}
+                <circle cx={celestialPos.x} cy={celestialPos.y} r={34} fill="#fbbf24" fillOpacity="0.28" />
+                {/* 8 Crisp Sun Rays */}
+                <g stroke="#fde047" strokeWidth="4.5" strokeLinecap="round">
+                  {[0, 45, 90, 135, 180, 225, 270, 315].map((rayDeg) => {
+                    const r1 = polarToCartesian(celestialPos.x, celestialPos.y, 21, rayDeg);
+                    const r2 = polarToCartesian(celestialPos.x, celestialPos.y, 28, rayDeg);
+                    return <line key={rayDeg} x1={r1.x} y1={r1.y} x2={r2.x} y2={r2.y} />;
+                  })}
+                </g>
+                <circle
+                  cx={celestialPos.x}
+                  cy={celestialPos.y}
+                  r={15.5}
+                  fill="#fde047"
+                  stroke="#f59e0b"
+                  strokeWidth="3"
+                />
+              </g>
+            ) : (
+              <g
+                opacity={
+                  weatherCondition === 'storm'
+                    ? 0.3
+                    : weatherCondition === 'rain' || weatherCondition === 'overcast'
+                    ? 0.52
+                    : 1
+                }
+              >
+                {/* Moon Ambient Halo */}
+                <circle cx={celestialPos.x} cy={celestialPos.y} r={30} fill="#e2e8f0" fillOpacity="0.16" />
+                {/* Lit Moon Body */}
+                <circle
+                  cx={celestialPos.x}
+                  cy={celestialPos.y}
+                  r={19}
+                  fill="#f8fafc"
+                  stroke="#cbd5e1"
+                  strokeWidth="2.5"
+                />
+                {/* Phase Shadow Cutout */}
+                {moonIllum < 96 && (
+                  <g clipPath="url(#cmd-moon-disc-clip)">
+                    <circle
+                      cx={celestialPos.x + moonShadowShift}
+                      cy={celestialPos.y}
+                      r={19.5}
+                      fill="#13192b"
+                    />
+                  </g>
+                )}
+              </g>
+            )}
+
+            {/* LIVE WEATHER LAYER: PARTLY CLOUDY (Bright Cumulus Puffs beside Sun/Moon) */}
+            {weatherCondition === 'partly_cloudy' && (
+              <g fill="#f1f5f9" fillOpacity="0.93" stroke="#94a3b8" strokeWidth="2.5">
+                <g transform={`translate(${(celestialPos.x + 12).toFixed(1)}, ${(celestialPos.y + 10).toFixed(1)})`}>
+                  <path d="M -24 10 H 24 A 11 11 0 0 0 22 -11 A 15 15 0 0 0 -7 -14 A 12 12 0 0 0 -24 10 Z" />
+                </g>
+                {/* Secondary smaller distant cloud on opposite side of sky */}
+                <g
+                  transform={`translate(${
+                    polarToCartesian(BCX, BCY, 258, celestialAngle > 0 ? -42 : 42).x.toFixed(1)
+                  }, ${
+                    polarToCartesian(BCX, BCY, 258, celestialAngle > 0 ? -42 : 42).y.toFixed(1)
+                  }) scale(0.72)`}
+                  fillOpacity="0.72"
+                >
+                  <path d="M -24 10 H 24 A 11 11 0 0 0 22 -11 A 15 15 0 0 0 -7 -14 A 12 12 0 0 0 -24 10 Z" />
+                </g>
+              </g>
+            )}
+
+            {/* LIVE WEATHER LAYER: OVERCAST (Full Layered Cloud Deck) */}
+            {weatherCondition === 'overcast' && (
+              <g>
+                {[
+                  { deg: -44, scale: 0.95, fill: '#94a3b8' },
+                  { deg: 44, scale: 0.95, fill: '#94a3b8' },
+                  { deg: 0, scale: 1.15, fill: '#cbd5e1' },
+                ].map((c, idx) => {
+                  const p = polarToCartesian(BCX, BCY, 256, c.deg);
+                  return (
+                    <g
+                      key={idx}
+                      transform={`translate(${p.x.toFixed(1)}, ${(p.y + 4).toFixed(1)}) scale(${c.scale})`}
+                      fill={c.fill}
+                      stroke="#475569"
+                      strokeWidth="2.5"
+                    >
+                      <path d="M -30 12 H 30 A 13 13 0 0 0 28 -12 A 18 18 0 0 0 -8 -17 A 14 14 0 0 0 -30 12 Z" />
+                    </g>
+                  );
+                })}
+              </g>
+            )}
+
+            {/* LIVE WEATHER LAYER: RAIN (Rain Clouds + Angled Bright Cyan Raindrops) */}
+            {weatherCondition === 'rain' && (
+              <g>
+                {[-38, 0, 38].map((deg, idx) => {
+                  const p = polarToCartesian(BCX, BCY, 266, deg);
+                  return (
+                    <g key={idx} transform={`translate(${p.x.toFixed(1)}, ${p.y.toFixed(1)})`}>
+                      <path
+                        d="M -28 6 H 28 A 12 12 0 0 0 26 -16 A 17 17 0 0 0 -8 -20 A 13 13 0 0 0 -28 6 Z"
+                        fill={idx === 1 ? '#94a3b8' : '#64748b'}
+                        stroke="#334155"
+                        strokeWidth="2.5"
+                      />
+                      {/* Crisp Raindrop Streaks */}
+                      <g stroke="#38bdf8" strokeWidth="4.5" strokeLinecap="round">
+                        <line x1="-14" y1="14" x2="-19" y2="27" />
+                        <line x1="0" y1="14" x2="-5" y2="27" />
+                        <line x1="14" y1="14" x2="9" y2="27" />
+                      </g>
+                    </g>
+                  );
+                })}
+              </g>
+            )}
+
+            {/* LIVE WEATHER LAYER: THUNDERSTORM (Dark Storm Clouds + Rain + Lightning Bolt) */}
+            {weatherCondition === 'storm' && (
+              <g>
+                {[-40, 40].map((deg, idx) => {
+                  const p = polarToCartesian(BCX, BCY, 264, deg);
+                  return (
+                    <g key={idx} transform={`translate(${p.x.toFixed(1)}, ${p.y.toFixed(1)})`}>
+                      <path
+                        d="M -26 6 H 26 A 11 11 0 0 0 24 -15 A 16 16 0 0 0 -8 -18 A 12 12 0 0 0 -26 6 Z"
+                        fill="#475569"
+                        stroke="#1e293b"
+                        strokeWidth="2.5"
+                      />
+                      <g stroke="#38bdf8" strokeWidth="4" strokeLinecap="round">
+                        <line x1="-10" y1="13" x2="-15" y2="25" />
+                        <line x1="8" y1="13" x2="3" y2="25" />
+                      </g>
+                    </g>
+                  );
+                })}
+                {/* Center Storm Cloud + Electric Gold Lightning Bolt */}
+                <g transform={`translate(${BCX}, ${BCY - 266})`}>
+                  <path
+                    d="M -34 6 H 34 A 13 13 0 0 0 31 -17 A 19 19 0 0 0 -9 -22 A 14 14 0 0 0 -34 6 Z"
+                    fill="#64748b"
+                    stroke="#1e293b"
+                    strokeWidth="3"
+                  />
+                  <polygon
+                    points="3,2 -12,21 -1,21 -8,38 14,16 2,16"
+                    fill="#facc15"
+                    stroke="#854d0e"
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                  />
+                </g>
+              </g>
+            )}
+
+            {/* LIVE WEATHER LAYER: SNOW (Clouds + White Snowflakes) */}
+            {weatherCondition === 'snow' && (
+              <g>
+                {[-36, 0, 36].map((deg, idx) => {
+                  const p = polarToCartesian(BCX, BCY, 266, deg);
+                  return (
+                    <g key={idx} transform={`translate(${p.x.toFixed(1)}, ${p.y.toFixed(1)})`}>
+                      <path
+                        d="M -26 6 H 26 A 11 11 0 0 0 24 -15 A 16 16 0 0 0 -8 -18 A 12 12 0 0 0 -26 6 Z"
+                        fill="#cbd5e1"
+                        stroke="#64748b"
+                        strokeWidth="2.5"
+                      />
+                      <g fill="#ffffff">
+                        <circle cx="-12" cy="17" r="3.5" />
+                        <circle cx="0" cy="23" r="3.5" />
+                        <circle cx="12" cy="17" r="3.5" />
+                      </g>
+                    </g>
+                  );
+                })}
+              </g>
+            )}
+          </g>
+
+          {/* Outer Chamfered Rim (Neutral Metallic Normally; Emerald/Amber Glow when Solunar Bite Window is Active!) */}
+          <path
+            d={geom.upperOuterRimPath}
+            fill={upperRimFill}
+            fillOpacity={upperRimOpacity}
+            pointerEvents="none"
+          />
         </g>
 
         {/* 3A. LEFT-LOWER CURVED BEVEL BUTTON: HEAT MAP */}
@@ -1308,6 +1817,7 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
           aria-label={heatActive ? 'Turn off Catch GPS Heat Map' : 'Turn on Catch GPS Heat Map and open settings'}
           onClick={(e) => {
             e.stopPropagation();
+            e.currentTarget.blur();
             onToggleHeat();
           }}
           onKeyDown={(e) => {
@@ -1317,7 +1827,7 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
               onToggleHeat();
             }
           }}
-          className="cursor-pointer group/heat"
+          className="cursor-pointer group/heat outline-none focus:outline-none [-webkit-tap-highlight-color:transparent]"
         >
           <title>{heatActive ? 'Heat Map ON — Tap to turn off' : 'Heat Map OFF — Tap to turn on & open settings'}</title>
           <path
@@ -1326,7 +1836,7 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
             stroke="#020617"
             strokeWidth="5"
             strokeLinejoin="round"
-            className="transition-opacity duration-150 group-hover/heat:opacity-90"
+            className="transition-opacity duration-150 group-hover/heat:opacity-90 group-focus-visible/heat:stroke-orange-300"
           />
           {/* Bright chamfered lower rim highlight */}
           <path
@@ -1356,6 +1866,7 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
           aria-label={`Map Pin Filters${activeFiltersCount > 0 ? ` (${activeFiltersCount} active)` : ''}`}
           onClick={(e) => {
             e.stopPropagation();
+            e.currentTarget.blur();
             onToggleFilters();
           }}
           onKeyDown={(e) => {
@@ -1365,7 +1876,7 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
               onToggleFilters();
             }
           }}
-          className="cursor-pointer group/filter"
+          className="cursor-pointer group/filter outline-none focus:outline-none [-webkit-tap-highlight-color:transparent]"
         >
           <title>Map Pin Filters{activeFiltersCount > 0 ? ` (${activeFiltersCount} active)` : ''}</title>
           <path
@@ -1374,7 +1885,7 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
             stroke="#020617"
             strokeWidth="5"
             strokeLinejoin="round"
-            className="transition-opacity duration-150 group-hover/filter:opacity-90"
+            className="transition-opacity duration-150 group-hover/filter:opacity-90 group-focus-visible/filter:stroke-orange-300"
           />
           {/* Bright chamfered bottom rim highlight */}
           <path
@@ -1429,6 +1940,7 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
           }
           onClick={(e) => {
             e.stopPropagation();
+            e.currentTarget.blur();
             onToggleOffline();
           }}
           onKeyDown={(e) => {
@@ -1438,7 +1950,7 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
               onToggleOffline();
             }
           }}
-          className="cursor-pointer group/offline"
+          className="cursor-pointer group/offline outline-none focus:outline-none [-webkit-tap-highlight-color:transparent]"
         >
           <title>
             {isBanking
@@ -1459,7 +1971,7 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
             stroke="#020617"
             strokeWidth="5"
             strokeLinejoin="round"
-            className={`transition-opacity duration-150 group-hover/offline:opacity-90 ${isBanking ? 'animate-pulse' : ''}`}
+            className={`transition-opacity duration-150 group-hover/offline:opacity-90 group-focus-visible/offline:stroke-cyan-300 ${isBanking ? 'animate-pulse' : ''}`}
           />
           {/* Bright chamfered right-lower rim highlight */}
           <path
@@ -1509,6 +2021,7 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
           aria-label={`Barometric pressure ${pressureInHg.toFixed(2)} inHg, ${verdict.level}. Tap for full Barometer Guide.`}
           onClick={(e) => {
             e.stopPropagation();
+            e.currentTarget.blur();
             onOpenPressureGuide();
           }}
           onKeyDown={(e) => {
@@ -1518,7 +2031,7 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
               onOpenPressureGuide();
             }
           }}
-          className="cursor-pointer group/dial"
+          className="cursor-pointer group/dial outline-none focus:outline-none [-webkit-tap-highlight-color:transparent]"
         >
           <title>{`${pressureInHg.toFixed(2)} inHg (${trend}) — ${verdict.summary}. Tap to open Barometer Guide.`}</title>
 
@@ -1530,6 +2043,7 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
             fill="#070b12"
             stroke="#475569"
             strokeWidth="5"
+            className="group-focus-visible/dial:stroke-slate-200"
           />
 
           {/* Live Condition Accent Ring */}
@@ -1546,13 +2060,16 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
           {/* Deep Dark Dial Face */}
           <circle cx={BCX} cy={BCY} r={192} fill="url(#cmd-dial-face)" />
 
-          {/* High-Visibility Fishing Condition Arc */}
+          {/* Dynamic Catfish Condition Arc (shifts with trend so needle & verdict always match) */}
           <g stroke="#080c12" strokeWidth="5" strokeLinejoin="round">
-            <path d={geom.leftToughPath} fill="#f43f5e" fillOpacity="0.9" />
-            <path d={geom.leftFairPath} fill="#f59e0b" fillOpacity="0.94" />
-            <path d={geom.centerGoodPath} fill="#10b981" fillOpacity="0.96" />
-            <path d={geom.rightFairPath} fill="#f59e0b" fillOpacity="0.94" />
-            <path d={geom.rightToughPath} fill="#f43f5e" fillOpacity="0.9" />
+            {dynamicBaroZones.map((seg) => (
+              <path
+                key={seg.id}
+                d={seg.path}
+                fill={seg.fillHex}
+                fillOpacity={seg.fillOpacity}
+              />
+            ))}
           </g>
 
           {/* Crisp Major Scale Ticks */}
@@ -1583,11 +2100,12 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
             <text x={BCX + 92} y={BCY + 8}>31</text>
           </g>
 
-          {/* Bold Verdict + Live Numeric Readout */}
-          <g textAnchor="middle" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">
+          {/* Bold Verdict + Live Numeric Readout + Inline Trend Arrow */}
+          <g fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">
             <text
               x={BCX}
               y={BCY + 98}
+              textAnchor="middle"
               fill={verdict.accentHex}
               fontSize="62"
               fontWeight="900"
@@ -1596,14 +2114,38 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
               {verdict.level}
             </text>
             <text
-              x={BCX}
+              x={BCX - 18}
               y={BCY + 148}
-              fill="#cbd5e1"
-              fontSize="40"
+              textAnchor="middle"
+              fill="#e2e8f0"
+              fontSize="38"
               fontWeight="800"
             >
               {pressureInHg.toFixed(2)}
             </text>
+            {/* Vector Trend Arrow (Falling / Rising / Steady) */}
+            <g
+              transform={`translate(${BCX + 58}, ${BCY + 135})`}
+              fill="none"
+              stroke={verdict.accentHex}
+              strokeWidth="6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              {trend === 'falling' && (
+                <>
+                  <line x1="-11" y1="-9" x2="11" y2="9" />
+                  <polyline points="1 9 11 9 11 -1" />
+                </>
+              )}
+              {trend === 'rising' && (
+                <>
+                  <line x1="-11" y1="9" x2="11" y2="-9" />
+                  <polyline points="1 -9 11 -9 11 1" />
+                </>
+              )}
+              {trend === 'steady' && <line x1="-11" y1="0" x2="11" y2="0" />}
+            </g>
           </g>
 
           {/* Gold 3h / Launch Reference Needle */}

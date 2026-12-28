@@ -2,61 +2,149 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "User profile information",
+      "description": "Allowlisted Closed Beta angler profile information",
       "type": "object",
       "properties": {
-        "uid": { "type": "string" },
-        "email": { "type": "string" },
-        "displayName": { "type": "string" },
-        "photoURL": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "lastActiveAt": { "type": "string", "format": "date-time" }
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 120 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "photoURL": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "lastActiveAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
       "required": ["uid", "email"]
     },
     "Catch": {
       "title": "Catch",
-      "description": "Angler catch log record including telemetry and GPS",
+      "description": "Private angler catch log record including telemetry and GPS",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "userId": { "type": "string" },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
         "timestamp": { "type": "number" },
         "lat": { "type": "number" },
         "lon": { "type": "number" },
         "accuracyMeters": { "type": "number" },
-        "mode": { "type": "string", "enum": ["boat", "bank"] },
-        "species": { "type": "string" },
+        "mode": { "type": "string", "enum": ["boat", "bank"], "maxLength": 20 },
+        "species": { "type": "string", "maxLength": 150 },
         "isBait": { "type": "boolean" },
-        "baitRig": { "type": "string" },
-        "presentation": { "type": "string" },
+        "baitRig": { "type": "string", "maxLength": 200 },
+        "presentation": { "type": "string", "maxLength": 200 },
         "waterDepthFeet": { "type": "number" },
-        "current": { "type": "string" },
-        "bottomStructure": { "type": "string" },
-        "waterClarity": { "type": "string" },
+        "current": { "type": "string", "maxLength": 100 },
+        "bottomStructure": { "type": "string", "maxLength": 100 },
+        "waterClarity": { "type": "string", "maxLength": 100 },
         "weightLbs": { "type": "number" },
         "lengthInches": { "type": "number" },
-        "notes": { "type": "string" },
-        "photoUrl": { "type": "string" },
-        "photoBlobId": { "type": "string" },
-        "photoFit": { "type": "string" },
-        "photoPosition": { "type": "string" },
+        "notes": { "type": "string", "maxLength": 10000 },
+        "photoUrl": { "type": "string", "maxLength": 950000 },
+        "photoBlobId": { "type": "string", "maxLength": 150 },
+        "photoFit": { "type": "string", "maxLength": 20 },
+        "photoPosition": { "type": "string", "maxLength": 20 },
         "photoRotation": { "type": "number" },
+        "photoSizeBytes": { "type": "number" },
         "environmentalSnapshot": { "type": "object" },
-        "title": { "type": "string" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "title": { "type": "string", "maxLength": 200 },
+        "isSynced": { "type": "boolean" },
+        "syncedAt": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
       "required": ["id", "userId", "timestamp", "lat", "lon"]
+    },
+    "PublicDemoCatch": {
+      "title": "PublicDemoCatch",
+      "description": "Sanitized read-only photo-logged catch snapshot for Public Demo Mode (userId stripped, permanent Firebase Storage photoUrl required)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestamp": { "type": "number" },
+        "lat": { "type": "number" },
+        "lon": { "type": "number" },
+        "accuracyMeters": { "type": "number" },
+        "mode": { "type": "string", "enum": ["boat", "bank"], "maxLength": 20 },
+        "species": { "type": "string", "maxLength": 150 },
+        "baitRig": { "type": "string", "maxLength": 200 },
+        "presentation": { "type": "string", "maxLength": 200 },
+        "waterDepthFeet": { "type": "number" },
+        "current": { "type": "string", "maxLength": 100 },
+        "bottomStructure": { "type": "string", "maxLength": 100 },
+        "waterClarity": { "type": "string", "maxLength": 100 },
+        "weightLbs": { "type": "number" },
+        "lengthInches": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 10000 },
+        "photoUrl": { "type": "string", "maxLength": 2048, "pattern": "^https://.*" },
+        "photoFit": { "type": "string", "maxLength": 20 },
+        "photoPosition": { "type": "string", "maxLength": 20 },
+        "photoRotation": { "type": "number" },
+        "environmentalSnapshot": { "type": "object" },
+        "title": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "demoSyncedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "timestamp", "lat", "lon", "photoUrl"]
+    },
+    "BetaInvite": {
+      "title": "BetaInvite",
+      "description": "Live Closed Beta allowlist record keyed by lowercase Google email",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 120, "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$" },
+        "name": { "type": "string", "maxLength": 100 },
+        "homeWaters": { "type": "string", "maxLength": 150 },
+        "fishingSocial": { "type": "string", "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "approvedBy": { "type": "string", "maxLength": 120 },
+        "approvedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["email", "approvedBy", "approvedAt"]
+    },
+    "BetaRequest": {
+      "title": "BetaRequest",
+      "description": "Closed Beta access request submitted by a prospective catfish angler",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 120, "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$" },
+        "name": { "type": "string", "maxLength": 100 },
+        "homeWaters": { "type": "string", "maxLength": 150 },
+        "fishingStyle": { "type": "string", "enum": ["boat", "bank", "kayak", "mix"], "maxLength": 20 },
+        "phoneType": { "type": "string", "enum": ["iphone", "android"], "maxLength": 20 },
+        "fishingFrequency": { "type": "string", "enum": ["occasional", "weekly", "frequent", "guide_tournament"], "maxLength": 30 },
+        "fishingSocial": { "type": "string", "maxLength": 300 },
+        "noFishingSocial": { "type": "boolean" },
+        "referralSource": { "type": "string", "maxLength": 300 },
+        "targetSpecies": { "type": "array" },
+        "futureSpecies": { "type": "string", "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pending", "approved", "dismissed"], "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "reviewedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "reviewedBy": { "type": "string", "maxLength": 120 }
+      },
+      "required": ["id", "email", "name", "homeWaters", "fishingStyle", "phoneType", "status", "createdAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": "UserProfile",
-      "description": "User profile document containing user preferences"
+      "description": "Private allowlisted beta user profile document"
     },
     "/users/{userId}/catches/{catchId}": {
       "schema": "Catch",
-      "description": "Private angler catch logs and trophies owned by the user"
+      "description": "Private angler catch logs and trophies owned by an allowlisted beta user"
+    },
+    "/public_demo_catches/{catchId}": {
+      "schema": "PublicDemoCatch",
+      "description": "Public read-only showcase snapshot of photo-logged catches with private userId stripped"
+    },
+    "/beta_invites/{inviteEmail}": {
+      "schema": "BetaInvite",
+      "description": "Admin-managed live allowlist of approved Closed Beta tester emails"
+    },
+    "/beta_requests/{requestId}": {
+      "schema": "BetaRequest",
+      "description": "Inbound Closed Beta access requests visible exclusively to the admin"
     }
   }
 }

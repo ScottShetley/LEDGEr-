@@ -231,7 +231,7 @@ app.get('/api/proxy-photo', async (req, res) => {
   // Only HTTPS requests to firebasestorage.googleapis.com for catch photos in this project's bucket
   const escapedBucket = ALLOWED_STORAGE_BUCKET.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const allowedPathRegex = new RegExp(
-    `^/v0/b/${escapedBucket}/o/users%2F[a-zA-Z0-9_-]+%2Fcatches%2F[a-zA-Z0-9_-]+\\.(?:jpg|jpeg|png|webp)$`,
+    `^/v0/b/${escapedBucket}/o/(?:users%2F[a-zA-Z0-9_-]+%2Fcatches%2F|demo-photos%2F)[a-zA-Z0-9_-]+\\.(?:jpg|jpeg|png|webp)$`,
     'i'
   );
   const hasInvalidChars =
@@ -579,6 +579,170 @@ app.get('/api/sync-catches', (req, res) => {
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Rate-limit map for /api/beta-request-notify (5 requests per 15 minutes per IP)
+const betaNotifyRateMap = new Map<string, number[]>();
+const BETA_ADMIN_RECIPIENT = 'davidscottshetley@gmail.com';
+const BETA_EMAIL_REGEX = /^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$/;
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function normalizeSafeSocialHref(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 300 || /[\s<>'"`]/.test(trimmed)) return null;
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith('javascript:') ||
+    lower.startsWith('data:') ||
+    lower.startsWith('vbscript:') ||
+    lower.startsWith('file:')
+  ) {
+    return null;
+  }
+  let candidate = trimmed;
+  if (!/^https?:\/\//i.test(candidate)) {
+    if (candidate.startsWith('@') || !/^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(candidate)) {
+      return null;
+    }
+    candidate = `https://${candidate}`;
+  }
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (!parsed.hostname || !parsed.hostname.includes('.')) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+// API Route: Notify admin by email when a prospective angler submits a Closed Beta Access Request
+app.post('/api/beta-request-notify', async (req, res) => {
+  try {
+    const ipHeader = req.headers['x-forwarded-for'];
+    const clientIp =
+      (Array.isArray(ipHeader) ? ipHeader[0] : typeof ipHeader === 'string' ? ipHeader.split(',')[0] : req.ip) ||
+      'unknown';
+
+    const now = Date.now();
+    const windowMs = 15 * 60 * 1000;
+    const recent = (betaNotifyRateMap.get(clientIp) || []).filter((ts) => now - ts < windowMs);
+    if (recent.length >= 5) {
+      res.status(429).json({ ok: false, emailSent: false, error: 'Too many requests. Please wait a few minutes.' });
+      return;
+    }
+    recent.push(now);
+    betaNotifyRateMap.set(clientIp, recent);
+
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 120) : '';
+    const name = typeof body.name === 'string' ? body.name.trim().slice(0, 100) : '';
+    const homeWaters = typeof body.homeWaters === 'string' ? body.homeWaters.trim().slice(0, 150) : '';
+    const fishingStyle = typeof body.fishingStyle === 'string' ? body.fishingStyle.trim().slice(0, 20) : '';
+    const phoneType = typeof body.phoneType === 'string' ? body.phoneType.trim().slice(0, 20) : '';
+    const fishingFrequency =
+      typeof body.fishingFrequency === 'string' ? body.fishingFrequency.trim().slice(0, 30) : '';
+    const noFishingSocial = Boolean(body.noFishingSocial);
+    const fishingSocial = typeof body.fishingSocial === 'string' ? body.fishingSocial.trim().slice(0, 300) : '';
+    const referralSource = typeof body.referralSource === 'string' ? body.referralSource.trim().slice(0, 300) : '';
+    const targetSpecies = Array.isArray(body.targetSpecies)
+      ? body.targetSpecies
+          .filter((s: unknown): s is string => typeof s === 'string')
+          .map((s: string) => s.trim().slice(0, 50))
+          .filter(Boolean)
+          .slice(0, 6)
+      : [];
+    const futureSpecies = typeof body.futureSpecies === 'string' ? body.futureSpecies.trim().slice(0, 200) : '';
+    const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 1000) : '';
+
+    if (
+      !BETA_EMAIL_REGEX.test(email) ||
+      !name ||
+      homeWaters.length < 2 ||
+      !['boat', 'bank', 'kayak', 'mix'].includes(fishingStyle) ||
+      !['iphone', 'android'].includes(phoneType)
+    ) {
+      res.status(400).json({ ok: false, emailSent: false, error: 'Invalid beta request payload.' });
+      return;
+    }
+
+    const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
+    if (!resendApiKey) {
+      console.info(
+        `[LEDGEr Beta Request] Queued for ${email} (${name}, ${homeWaters}). Set RESEND_API_KEY to enable automatic email alerts.`
+      );
+      res.json({ ok: true, emailSent: false, reason: 'email_provider_not_configured' });
+      return;
+    }
+
+    const fromAddress =
+      (process.env.BETA_NOTIFY_FROM_EMAIL || '').trim() || 'LEDGEr Beta <onboarding@resend.dev>';
+
+    const safeSocialHref = !noFishingSocial ? normalizeSafeSocialHref(fishingSocial) : null;
+    const socialDisplayHtml = noFishingSocial
+      ? `<em>No fishing social page</em><br/><strong>Referral / How they heard:</strong> ${escapeHtml(referralSource || 'Not provided')}`
+      : safeSocialHref
+      ? `<a href="${escapeHtml(safeSocialHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(fishingSocial)}</a>`
+      : escapeHtml(fishingSocial || 'Not provided');
+
+    const htmlBody = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #0f172a; max-width: 600px; margin: 0 auto;">
+        <div style="background: #0f172a; color: #f8fafc; padding: 18px 22px; border-radius: 12px 12px 0 0; border-bottom: 3px solid #f97316;">
+          <h2 style="margin: 0; font-size: 18px;">New LEDGEr Closed Beta Request</h2>
+          <p style="margin: 4px 0 0; font-size: 13px; color: #cbd5e1;">Review and approve in 1 tap inside LEDGEr &rarr; Settings &rarr; Admin Invite Manager.</p>
+        </div>
+        <div style="border: 1px solid #cbd5e1; border-top: none; padding: 20px 22px; border-radius: 0 0 12px 12px; background: #ffffff;">
+          <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+            <tr><td style="padding: 6px 0; color: #475569; width: 150px;"><strong>Name / Handle</strong></td><td style="padding: 6px 0;">${escapeHtml(name)}</td></tr>
+            <tr><td style="padding: 6px 0; color: #475569;"><strong>Google Email</strong></td><td style="padding: 6px 0; font-family: monospace;">${escapeHtml(email)}</td></tr>
+            <tr><td style="padding: 6px 0; color: #475569;"><strong>Home Waters</strong></td><td style="padding: 6px 0;">${escapeHtml(homeWaters)}</td></tr>
+            <tr><td style="padding: 6px 0; color: #475569;"><strong>Fishing Style</strong></td><td style="padding: 6px 0; text-transform: capitalize;">${escapeHtml(fishingStyle)}</td></tr>
+            <tr><td style="padding: 6px 0; color: #475569;"><strong>Phone</strong></td><td style="padding: 6px 0;">${phoneType === 'iphone' ? 'iPhone (Safari)' : 'Android (Chrome)'}</td></tr>
+            ${fishingFrequency ? `<tr><td style="padding: 6px 0; color: #475569;"><strong>Frequency</strong></td><td style="padding: 6px 0;">${escapeHtml(fishingFrequency.replace('_', ' / '))}</td></tr>` : ''}
+            <tr><td style="padding: 6px 0; color: #475569; vertical-align: top;"><strong>Fishing Social</strong></td><td style="padding: 6px 0;">${socialDisplayHtml}</td></tr>
+            ${targetSpecies.length > 0 ? `<tr><td style="padding: 6px 0; color: #475569;"><strong>Target Catfish</strong></td><td style="padding: 6px 0;">${escapeHtml(targetSpecies.join(', '))}</td></tr>` : ''}
+            ${futureSpecies ? `<tr><td style="padding: 6px 0; color: #475569;"><strong>Future Species</strong></td><td style="padding: 6px 0;">${escapeHtml(futureSpecies)}</td></tr>` : ''}
+            ${notes ? `<tr><td style="padding: 6px 0; color: #475569; vertical-align: top;"><strong>Notes</strong></td><td style="padding: 6px 0; white-space: pre-wrap;">${escapeHtml(notes)}</td></tr>` : ''}
+          </table>
+        </div>
+      </div>
+    `;
+
+    const resendRes = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendApiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: fromAddress,
+        to: [BETA_ADMIN_RECIPIENT],
+        reply_to: email,
+        subject: `LEDGEr Beta Request: ${name} (${homeWaters})`,
+        html: htmlBody,
+      }),
+    });
+
+    if (!resendRes.ok) {
+      const errText = await resendRes.text().catch(() => '');
+      console.warn('Resend beta notification failed:', resendRes.status, errText);
+      res.json({ ok: true, emailSent: false, reason: 'email_provider_error' });
+      return;
+    }
+
+    res.json({ ok: true, emailSent: true });
+  } catch (err: any) {
+    console.error('Error in /api/beta-request-notify:', err);
+    res.json({ ok: true, emailSent: false, reason: 'server_error' });
   }
 });
 

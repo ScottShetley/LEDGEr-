@@ -1,5 +1,6 @@
 import { CatchLog, StoredPhotoRecord } from '../types';
 import { normalizeBaitName } from './baitNormalizer';
+import { isDemoModeActive } from '../config/betaConfig';
 
 const DB_NAME = 'ledger_river_log_v2';
 const DB_VERSION = 1;
@@ -54,6 +55,7 @@ export async function isPoisonedPhotoBlob(blob?: Blob | null): Promise<boolean> 
  * Restores the underlying permanent cloud photoUrl on the catch record when available.
  */
 export async function purgePoisonedPhotosFromIndexedDB(): Promise<number> {
+  if (isDemoModeActive()) return 0;
   try {
     const db = await getIndexedDB();
     const allPhotos = await getAllStoredPhotosFromIndexedDB();
@@ -165,6 +167,7 @@ export async function saveCatchToIndexedDB(
   catchLog: CatchLog,
   photoBlob?: Blob | null
 ): Promise<void> {
+  if (isDemoModeActive()) return;
   const db = await getIndexedDB();
 
   return new Promise((resolve, reject) => {
@@ -209,6 +212,7 @@ export async function saveCatchToIndexedDB(
  * Save multiple catches in batch (e.g. migration from localStorage or sample data)
  */
 export async function saveAllCatchesToIndexedDB(catches: CatchLog[]): Promise<void> {
+  if (isDemoModeActive()) return;
   const db = await getIndexedDB();
 
   return new Promise((resolve, reject) => {
@@ -291,6 +295,7 @@ export async function hydrateCatchesWithStoredPhotos(catches: CatchLog[]): Promi
  * Resolve a fresh object URL for a given catch or photo ID from IndexedDB with server backup recovery
  */
 export async function resolvePhotoBlobUrl(idOrCatchId: string): Promise<string | null> {
+  if (isDemoModeActive()) return null;
   if (!idOrCatchId) return null;
   const cleanId = idOrCatchId.replace(/^(photo-|catch-)/, '');
   const record =
@@ -447,6 +452,9 @@ export async function repairAndResyncLocalCatches(): Promise<{
   totalPhotosFound: number;
   catches: CatchLog[];
 }> {
+  if (isDemoModeActive()) {
+    return { repairedCount: 0, totalPhotosFound: 0, catches: [] };
+  }
   try {
     const db = await getIndexedDB();
     const allCatches = await loadCatchesFromIndexedDB();
@@ -638,6 +646,7 @@ export async function updateCatchInIndexedDB(
   updates: Partial<CatchLog>,
   photoBlob?: Blob | null
 ): Promise<CatchLog | null> {
+  if (isDemoModeActive()) return null;
   const db = await getIndexedDB();
 
   return new Promise((resolve, reject) => {
@@ -695,13 +704,27 @@ export async function updateCatchInIndexedDB(
   });
 }
 
+function parseUpdatedAtMs(val?: string | number): number {
+  if (typeof val === 'number' && !isNaN(val)) return val;
+  if (typeof val === 'string' && val.trim()) {
+    const parsed = Date.parse(val);
+    if (!isNaN(parsed)) return parsed;
+  }
+  return 0;
+}
+
 /**
- * Mark a catch as synced and update permanent photo URL if returned
+ * Mark a catch as synced and update permanent photo URL if returned.
+ * If `syncedUpdatedAt` is supplied and the record in IndexedDB has already been
+ * edited more recently (e.g. user edited weight/notes while photo upload was in flight),
+ * keep `isSynced = false` so the queued follow-up sync uploads the newer edit.
  */
 export async function markCatchAsSyncedInIndexedDB(
   id: string,
-  permanentPhotoUrl?: string
+  permanentPhotoUrl?: string,
+  syncedUpdatedAt?: string | number
 ): Promise<void> {
+  if (isDemoModeActive()) return;
   const db = await getIndexedDB();
 
   return new Promise((resolve, reject) => {
@@ -713,18 +736,36 @@ export async function markCatchAsSyncedInIndexedDB(
 
     getReq.onsuccess = () => {
       const item = getReq.result as CatchLog | undefined;
-      if (item) {
-        item.isSynced = true;
-        item.syncedAt = Date.now();
-        item.syncError = undefined;
-        if (permanentPhotoUrl) {
+      if (!item) return;
+
+      const syncedMs = parseUpdatedAtMs(syncedUpdatedAt);
+      const localMs = parseUpdatedAtMs(item.updatedAt);
+      const hasNewerLocalEdit = syncedMs > 0 && localMs > syncedMs;
+
+      if (hasNewerLocalEdit) {
+        // Preserve isSynced = false so follow-up pass uploads the newer fields.
+        // Only attach a permanent https:// photo URL if the user didn't also swap in a newer local photo.
+        if (
+          permanentPhotoUrl &&
+          permanentPhotoUrl.startsWith('https://') &&
+          (!item.photoUrl || !item.photoUrl.startsWith('data:image/'))
+        ) {
           item.photoUrl = permanentPhotoUrl;
+          catchStore.put(item);
         }
-        catchStore.put(item);
+        return;
       }
 
+      item.isSynced = true;
+      item.syncedAt = Date.now();
+      item.syncError = undefined;
+      if (permanentPhotoUrl) {
+        item.photoUrl = permanentPhotoUrl;
+      }
+      catchStore.put(item);
+
       // Also update photo record
-      const photoId = item?.photoBlobId || `photo-${id}`;
+      const photoId = item.photoBlobId || `photo-${id}`;
       const photoReq = photoStore.get(photoId);
       photoReq.onsuccess = () => {
         const p = photoReq.result as StoredPhotoRecord | undefined;
@@ -742,9 +783,38 @@ export async function markCatchAsSyncedInIndexedDB(
 }
 
 /**
+ * Clear unrecoverable legacy photo references (e.g. wiped ephemeral /uploads/ URLs)
+ * on a local catch record so sync no longer probes Cloud Storage for missing objects.
+ */
+export async function clearDeadCatchPhotoInIndexedDB(id: string): Promise<void> {
+  if (isDemoModeActive()) return;
+  const db = await getIndexedDB();
+
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction([STORES.CATCHES], 'readwrite');
+    const catchStore = transaction.objectStore(STORES.CATCHES);
+    const getReq = catchStore.get(id);
+
+    getReq.onsuccess = () => {
+      const item = getReq.result as CatchLog | undefined;
+      if (item) {
+        item.photoUrl = '';
+        item.photoBlobId = undefined;
+        item.photoSizeBytes = undefined;
+        catchStore.put(item);
+      }
+    };
+
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = (e) => reject((e.target as IDBTransaction).error);
+  });
+}
+
+/**
  * Delete a catch and its associated photo blob from IndexedDB
  */
 export async function deleteCatchFromIndexedDB(id: string): Promise<void> {
+  if (isDemoModeActive()) return;
   const db = await getIndexedDB();
 
   return new Promise((resolve, reject) => {
@@ -768,6 +838,7 @@ export async function deleteCatchFromIndexedDB(id: string): Promise<void> {
  * Clear all catches and photos from IndexedDB
  */
 export async function clearAllIndexedDB(): Promise<void> {
+  if (isDemoModeActive()) return;
   const db = await getIndexedDB();
 
   return new Promise((resolve, reject) => {
@@ -874,6 +945,7 @@ export async function cacheRemotePhotoToIndexedDB(
   catchId: string,
   remoteUrl: string
 ): Promise<string | null> {
+  if (isDemoModeActive()) return null;
   if (!catchId || !remoteUrl || !remoteUrl.startsWith('http')) return null;
   if (typeof window === 'undefined' || !navigator.onLine) return null;
   if (failedRemoteCacheUrls.has(remoteUrl)) return null;

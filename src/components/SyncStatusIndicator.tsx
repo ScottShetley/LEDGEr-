@@ -16,17 +16,26 @@ import {
   LogOut,
   User as UserIcon,
   Sparkles,
+  Lock,
+  Mail,
 } from 'lucide-react';
 import { SyncStatusInfo } from '../types';
 import { offlineSyncService, SyncDetailedProgress } from '../services/offlineSyncService';
-import { signInWithGoogle, logOutUser } from '../services/firebase';
+import { signInWithGoogle, logOutUser, isBetaNotInvitedError } from '../services/firebase';
+import { BETA_REQUEST_ACCESS_MAILTO } from '../config/betaConfig';
 import { User } from 'firebase/auth';
 
 interface SyncStatusIndicatorProps {
   compact?: boolean;
+  isDemoMode?: boolean;
+  onDemoIntercept?: (action: string) => void;
 }
 
-export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({ compact = false }) => {
+export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({
+  compact = false,
+  isDemoMode = false,
+  onDemoIntercept,
+}) => {
   const [syncStatus, setSyncStatus] = useState<SyncStatusInfo>({
     state: 'synced',
     isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -41,8 +50,10 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({ compac
   const [isManualSyncing, setIsManualSyncing] = useState(false);
   const [isAuthLoading, setIsAuthLoading] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [syncMessageTone, setSyncMessageTone] = useState<'success' | 'error' | 'info'>('info');
   const [isRepairing, setIsRepairing] = useState(false);
   const [repairMessage, setRepairMessage] = useState<string | null>(null);
+  const [betaDeniedEmail, setBetaDeniedEmail] = useState<string | null>(null);
   const [detailedProgress, setDetailedProgress] = useState<SyncDetailedProgress>({
     isSyncing: false,
     stage: 'idle',
@@ -54,7 +65,13 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({ compac
     message: '',
   });
 
+  const setSyncNotice = (message: string | null, tone: 'success' | 'error' | 'info' = 'info') => {
+    setSyncMessage(message);
+    setSyncMessageTone(tone);
+  };
+
   useEffect(() => {
+    if (isDemoMode) return;
     const unsubSync = offlineSyncService.subscribe((status) => {
       setSyncStatus(status);
     });
@@ -69,22 +86,32 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({ compac
       unsubAuth();
       unsubProg();
     };
-  }, []);
+  }, [isDemoMode]);
 
   const handleSignIn = async (e: React.MouseEvent) => {
     e.stopPropagation();
     setIsAuthLoading(true);
-    setSyncMessage(null);
+    setSyncNotice(null);
+    setBetaDeniedEmail(null);
     try {
       const user = await signInWithGoogle();
-      setSyncMessage(`Signed in as ${user.displayName || user.email}! Synchronizing catches...`);
+      setSyncNotice(`Signed in as ${user.displayName || user.email}! Synchronizing catches...`, 'info');
       const syncRes = await offlineSyncService.syncWithCloudNow();
       if (syncRes.success) {
-        setSyncMessage(`Synced! Pushed ${syncRes.pushedCount} local catches, downloaded ${syncRes.pulledCount} cloud records.`);
+        setSyncNotice(
+          `Synced! Pushed ${syncRes.pushedCount} local catches, downloaded ${syncRes.pulledCount} cloud records.`,
+          'success'
+        );
+      } else {
+        setSyncNotice(syncRes.error || 'Sync encountered an issue.', 'error');
       }
     } catch (err: any) {
       console.error('Sign-in error:', err);
-      setSyncMessage(err?.message || 'Sign in was cancelled or failed.');
+      if (isBetaNotInvitedError(err)) {
+        setBetaDeniedEmail(err.attemptedEmail || 'this account');
+      } else {
+        setSyncNotice(err?.message || 'Sign in was cancelled or failed.', 'error');
+      }
     } finally {
       setIsAuthLoading(false);
     }
@@ -93,12 +120,12 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({ compac
   const handleSignOut = async (e: React.MouseEvent) => {
     e.stopPropagation();
     setIsAuthLoading(true);
-    setSyncMessage(null);
+    setSyncNotice(null);
     try {
       await logOutUser();
-      setSyncMessage('Signed out. Local offline catches are preserved.');
-    } catch (err: any) {
-      setSyncMessage('Sign out failed.');
+      setSyncNotice('Signed out. Local offline catches are preserved.', 'info');
+    } catch {
+      setSyncNotice('Sign out failed.', 'error');
     } finally {
       setIsAuthLoading(false);
     }
@@ -107,16 +134,19 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({ compac
   const handleManualSync = async (e: React.MouseEvent) => {
     e.stopPropagation();
     setIsManualSyncing(true);
-    setSyncMessage(null);
+    setSyncNotice(null);
     try {
       const res = await offlineSyncService.syncWithCloudNow();
       if (res.success) {
-        setSyncMessage(`Sync complete! Pushed ${res.pushedCount} to cloud, loaded ${res.pulledCount} records.`);
+        setSyncNotice(
+          `Sync complete! Pushed ${res.pushedCount} to cloud, loaded ${res.pulledCount} records.`,
+          'success'
+        );
       } else {
-        setSyncMessage(res.error || 'Sync encountered an issue.');
+        setSyncNotice(res.error || 'Sync encountered an issue.', 'error');
       }
-    } catch (err) {
-      setSyncMessage('Sync failed. Please check connection.');
+    } catch {
+      setSyncNotice('Sync failed. Please check connection.', 'error');
     } finally {
       setIsManualSyncing(false);
     }
@@ -145,6 +175,22 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({ compac
   const isSyncing = syncStatus.isSyncing || isManualSyncing;
   const isQuotaExhausted = offlineSyncService.isCloudQuotaExhausted();
 
+  if (isDemoMode) {
+    return (
+      <button
+        type="button"
+        id="btn-sync-status-demo"
+        onClick={() => onDemoIntercept?.('Cloud Account & Sync')}
+        title="Read-Only Demo Mode — Cloud Sync Locked"
+        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition-all border cursor-pointer active:scale-95 select-none bg-amber-950/70 border-amber-500/60 text-amber-300 hover:bg-amber-900/60"
+      >
+        <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+        <span className="hidden sm:inline whitespace-nowrap">Read-Only</span>
+        <span className="sm:hidden whitespace-nowrap text-[11px]">Demo</span>
+      </button>
+    );
+  }
+
   return (
     <div className="relative inline-block">
       {/* Compact Badge Button in Header */}
@@ -159,6 +205,8 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({ compac
             : !syncStatus.isOnline
             ? 'bg-amber-950/80 border-amber-500/80 text-amber-300'
             : isQuotaExhausted
+            ? 'bg-amber-950/80 border-amber-500/70 text-amber-300 hover:bg-amber-900/60'
+            : currentUser && syncStatus.unsyncedCount > 0
             ? 'bg-amber-950/80 border-amber-500/70 text-amber-300 hover:bg-amber-900/60'
             : currentUser
             ? 'bg-emerald-950/70 border-emerald-500/60 text-emerald-300 hover:bg-emerald-900/60'
@@ -199,13 +247,23 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({ compac
               <img
                 src={currentUser.photoURL}
                 alt=""
-                className="w-4 h-4 rounded-full border border-emerald-400 object-cover"
+                className={`w-4 h-4 rounded-full border object-cover ${
+                  syncStatus.unsyncedCount > 0 ? 'border-amber-400' : 'border-emerald-400'
+                }`}
               />
             ) : (
-              <Cloud className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <Cloud
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  syncStatus.unsyncedCount > 0 ? 'text-amber-400' : 'text-emerald-400'
+                }`}
+              />
             )}
-            <span className="hidden sm:inline whitespace-nowrap">Cloud Synced</span>
-            <span className="sm:hidden whitespace-nowrap text-[11px]">Cloud</span>
+            <span className="hidden sm:inline whitespace-nowrap">
+              {syncStatus.unsyncedCount > 0 ? 'Sync Pending' : 'Cloud Synced'}
+            </span>
+            <span className="sm:hidden whitespace-nowrap text-[11px]">
+              {syncStatus.unsyncedCount > 0 ? 'Pending' : 'Cloud'}
+            </span>
             {syncStatus.unsyncedCount > 0 && (
               <span className="px-1.5 py-0.2 rounded bg-amber-500 text-slate-950 text-[10px] font-black shrink-0">
                 {syncStatus.unsyncedCount}
@@ -225,7 +283,7 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({ compac
       {isOpen && (
         <div className="fixed inset-0 z-[3000] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:p-0 sm:bg-transparent sm:backdrop-blur-none">
           <div
-            className="w-full max-w-sm sm:w-96 bg-slate-900 border-2 border-slate-700 rounded-xl shadow-2xl p-4 text-slate-200 z-50 animate-in fade-in zoom-in-95 duration-150 font-mono"
+            className="w-full max-w-sm sm:w-96 max-h-[85vh] overflow-y-auto overflow-x-hidden bg-slate-900 border-2 border-slate-700 rounded-xl shadow-2xl p-4 text-slate-200 z-50 animate-in fade-in zoom-in-95 duration-150 font-mono"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
@@ -380,11 +438,48 @@ export const SyncStatusIndicator: React.FC<SyncStatusIndicatorProps> = ({ compac
                 </div>
               )}
 
+              {/* Closed Beta Denied Banner */}
+              {betaDeniedEmail && (
+                <div className="p-2.5 rounded-lg bg-amber-950/90 border border-amber-500/70 text-amber-100 text-[11px] space-y-2">
+                  <div className="font-bold text-amber-300 uppercase tracking-wider text-[10px]">
+                    Closed Beta — Invite Only
+                  </div>
+                  <p className="font-sans leading-relaxed">
+                    <span className="font-mono font-bold text-white break-all">{betaDeniedEmail}</span> is not on the invite list yet.
+                  </p>
+                  <a
+                    href={BETA_REQUEST_ACCESS_MAILTO}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[10px]"
+                  >
+                    <Mail className="w-3 h-3" />
+                    <span>Request Beta Access</span>
+                  </a>
+                </div>
+              )}
+
               {/* Status Banner */}
               {syncMessage && (
-                <div className="p-2.5 rounded-lg bg-emerald-950/80 border border-emerald-500/60 text-emerald-200 text-[11px] flex items-start gap-2 animate-in fade-in">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span>{syncMessage}</span>
+                <div
+                  className={`p-2.5 rounded-lg border text-[11px] flex items-start gap-2 animate-in fade-in overflow-hidden ${
+                    syncMessageTone === 'error'
+                      ? 'bg-red-950/85 border-red-500/70 text-red-200'
+                      : syncMessageTone === 'info'
+                      ? 'bg-sky-950/80 border-sky-500/60 text-sky-200'
+                      : 'bg-emerald-950/80 border-emerald-500/60 text-emerald-200'
+                  }`}
+                >
+                  {syncMessageTone === 'error' ? (
+                    <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <CheckCircle2
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        syncMessageTone === 'info' ? 'text-sky-400' : 'text-emerald-400'
+                      }`}
+                    />
+                  )}
+                  <span className="min-w-0 flex-1 break-words max-h-36 overflow-y-auto leading-relaxed">
+                    {syncMessage}
+                  </span>
                 </div>
               )}
 

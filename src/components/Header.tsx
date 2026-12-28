@@ -8,10 +8,13 @@ import {
   Settings,
   Plus,
   Smartphone,
+  Lock,
+  Mail,
 } from 'lucide-react';
 import { LiveGpsState } from '../types';
 import { LogoGraphic } from './LogoGraphic';
 import { SyncStatusIndicator } from './SyncStatusIndicator';
+import { BETA_REQUEST_ACCESS_MAILTO } from '../config/betaConfig';
 
 interface HeaderProps {
   activeView: 'map' | 'logs' | 'insights' | 'settings';
@@ -23,6 +26,11 @@ interface HeaderProps {
   onOpenInstallModal?: () => void;
   isStandalone?: boolean;
   isAnyModalOpen?: boolean;
+  isDemoMode?: boolean;
+  onDemoIntercept?: (action: string) => void;
+  onOpenBetaSignIn?: () => void;
+  onOpenBetaRequest?: () => void;
+  pendingBetaRequestCount?: number;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -35,6 +43,11 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenInstallModal,
   isStandalone,
   isAnyModalOpen = false,
+  isDemoMode = false,
+  onDemoIntercept,
+  onOpenBetaSignIn,
+  onOpenBetaRequest,
+  pendingBetaRequestCount = 0,
 }) => {
   const navRef = useRef<HTMLElement>(null);
   const isDraggingNavRef = useRef(false);
@@ -85,6 +98,50 @@ export const Header: React.FC<HeaderProps> = ({
       id="app-tactical-header"
       className="w-full max-w-full min-w-0 flex-shrink-0 flex flex-col bg-[#1E293B] border-b border-slate-700 text-[#F8FAFC] shadow-lg sticky top-0 z-30 select-none"
     >
+      {/* Compact Read-Only Demo Banner (Public Preview Mode) */}
+      {isDemoMode && (
+        <div
+          id="demo-mode-banner"
+          className="w-full bg-gradient-to-r from-amber-950/95 via-slate-950 to-orange-950/95 border-b border-orange-500/40 px-2.5 sm:px-4 md:px-6 py-1 flex items-center justify-between gap-2 text-[10px] sm:text-[11px] font-mono"
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Lock className="w-3 h-3 text-orange-400 shrink-0" />
+            <span className="font-black tracking-wider uppercase text-orange-300 truncate">
+              READ-ONLY DEMO · CLOSED BETA
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenBetaRequest ? (
+              <button
+                type="button"
+                onClick={onOpenBetaRequest}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-orange-500/20 hover:bg-orange-500/30 border border-orange-400/50 text-orange-200 hover:text-white font-bold transition whitespace-nowrap cursor-pointer"
+              >
+                <Mail className="w-3 h-3 shrink-0" />
+                <span>Request Beta Access</span>
+              </button>
+            ) : (
+              <a
+                href={BETA_REQUEST_ACCESS_MAILTO}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-orange-500/20 hover:bg-orange-500/30 border border-orange-400/50 text-orange-200 hover:text-white font-bold transition whitespace-nowrap"
+              >
+                <Mail className="w-3 h-3 shrink-0" />
+                <span>Request Beta Access</span>
+              </a>
+            )}
+            {onOpenBetaSignIn && (
+              <button
+                type="button"
+                onClick={onOpenBetaSignIn}
+                className="hidden sm:inline-flex items-center px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold transition cursor-pointer whitespace-nowrap"
+              >
+                Beta Sign In
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Primary Tactical Top Header */}
       <div className="w-full max-w-full min-w-0 flex items-center justify-between px-2 sm:px-4 md:px-6 py-2 sm:py-2.5 gap-1.5 sm:gap-3 flex-wrap sm:flex-nowrap">
         
@@ -168,7 +225,11 @@ export const Header: React.FC<HeaderProps> = ({
           )}
 
           {/* Offline / Cloud Sync Status Badge */}
-          <SyncStatusIndicator compact={true} />
+          <SyncStatusIndicator
+            compact={true}
+            isDemoMode={isDemoMode}
+            onDemoIntercept={onDemoIntercept}
+          />
 
           {/* Primary LOG CATCH Action Button (Wet-Finger High Visibility - Map Screen Only & Hidden During Modals) */}
           {activeView === 'map' && !isAnyModalOpen && (
@@ -263,6 +324,19 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Settings className="w-3.5 h-3.5 shrink-0" />
               <span>SETTINGS</span>
+              {pendingBetaRequestCount > 0 && (
+                <span
+                  id="nav-settings-pending-badge"
+                  title={`${pendingBetaRequestCount} pending beta access request(s)`}
+                  className={`ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-black leading-tight ${
+                    activeView === 'settings'
+                      ? 'bg-slate-950 text-orange-300'
+                      : 'bg-orange-500 text-slate-950 animate-pulse'
+                  }`}
+                >
+                  {pendingBetaRequestCount}
+                </span>
+              )}
             </button>
           </div>
 

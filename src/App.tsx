@@ -33,7 +33,11 @@ import {
 import { offlineSyncService } from './services/offlineSyncService';
 import { offlineMapService } from './services/offlineMapService';
 import { calculateSolunar } from './utils/solunar';
-import { getLiveEnvironmentalSnapshot } from './services/weatherAndWaterService';
+import {
+  getLiveEnvironmentalSnapshot,
+  applyUsgsGaugeToSnapshot,
+  selectActiveGauge,
+} from './services/weatherAndWaterService';
 import { Header } from './components/Header';
 import { LiveTicker } from './components/LiveTicker';
 import { MapView, MapLocationPickerState } from './components/MapView';
@@ -46,18 +50,58 @@ import { SettingsView } from './components/SettingsView';
 import { PwaInstallModal } from './components/PwaInstallModal';
 import { MoonCycleModal } from './components/MoonCycleModal';
 import { PressureGuideModal } from './components/PressureGuideModal';
-import { CheckCircle2 } from 'lucide-react';
+import { RiverFlowModal } from './components/RiverFlowModal';
+import { ClosedBetaGate } from './components/ClosedBetaGate';
+import { DemoInterceptModal } from './components/DemoInterceptModal';
+import { BetaRequestModal } from './components/BetaRequestModal';
+import { LogoGraphic } from './components/LogoGraphic';
+import { fetchPublicDemoCatches, subscribeToBetaRequests } from './services/firebase';
+import {
+  isDemoModeUrl,
+  setDemoModeActive,
+  isBetaAllowedEmail,
+  isAdminEmail,
+} from './config/betaConfig';
+import { User } from 'firebase/auth';
+import { CheckCircle2, Loader2, AlertTriangle, RefreshCw } from 'lucide-react';
 
 export default function App() {
+  // Invite-Only Closed Beta Auth & Public Read-Only Demo Mode State
+  const [isDemoMode, setIsDemoMode] = useState<boolean>(() => {
+    const initial = isDemoModeUrl();
+    setDemoModeActive(initial);
+    return initial;
+  });
+  const [authUser, setAuthUser] = useState<User | null>(() => offlineSyncService.getCurrentUser());
+  const [authReady, setAuthReady] = useState<boolean>(() => offlineSyncService.isAuthReady());
+  const [deniedBetaEmail, setDeniedBetaEmail] = useState<string | null>(null);
+  const [isDemoLoading, setIsDemoLoading] = useState<boolean>(false);
+  const [demoLoadError, setDemoLoadError] = useState<string | null>(null);
+  const [demoInterceptAction, setDemoInterceptAction] = useState<string | null>(null);
+  const [betaRequestModalState, setBetaRequestModalState] = useState<{
+    isOpen: boolean;
+    initialEmail?: string | null;
+  }>({ isOpen: false, initialEmail: null });
+  const [pendingBetaRequestCount, setPendingBetaRequestCount] = useState<number>(0);
+
+  const isAuthorizedBetaUser = Boolean(
+    authUser && authUser.emailVerified && isBetaAllowedEmail(authUser.email)
+  );
+  const isVerifiedAdminUser = Boolean(
+    !isDemoMode && authUser && authUser.emailVerified && isAdminEmail(authUser.email)
+  );
+
   // App Platform Mode (Boat vs Bank)
-  const [mode, setMode] = useState<FishingMode>(getFishingMode());
-  
-  // Master Catches State
-  const [catches, setCatches] = useState<CatchLog[]>(loadCatches());
+  const [mode, setMode] = useState<FishingMode>(() =>
+    isDemoModeUrl() ? 'boat' : getFishingMode()
+  );
+
+  // Master Catches State (initialized empty so private IndexedDB/localStorage never leaks prior to auth)
+  const [catches, setCatches] = useState<CatchLog[]>([]);
   
   // Navigation View & Map Target Focus
   const [activeView, setActiveView] = useState<'map' | 'logs' | 'insights' | 'settings'>('map');
-  const [mapFocusTarget, setMapFocusTarget] = useState<{ lat: number; lon: number; zoom?: number } | null>(null);
+  const [mapFocusTarget, setMapFocusTarget] = useState<{ lat: number; lon: number; zoom?: number; timestamp?: number; spotId?: string } | null>(null);
 
   // Modals & State
   const [isCatchModalOpen, setIsCatchModalOpen] = useState(false);
@@ -70,12 +114,14 @@ export default function App() {
   const [mapLocationPicker, setMapLocationPicker] = useState<MapLocationPickerState | null>(null);
   const [saveSuccessToast, setSaveSuccessToast] = useState<string | null>(null);
 
-  // Lunar and Barometric Educational Modals
+  // Lunar, Barometric, and River Current Modals
   const [isMoonModalOpen, setIsMoonModalOpen] = useState(false);
   const [isPressureModalOpen, setIsPressureModalOpen] = useState(false);
+  const [isRiverModalOpen, setIsRiverModalOpen] = useState(false);
 
   // Tactical Map Bezel Command Controls (Heat Map, Filters Drawer, 50-Mile Offline Bank)
   const [showHeatMap, setShowHeatMap] = useState<boolean>(() => {
+    if (isDemoModeUrl()) return true;
     try {
       const stored = localStorage.getItem('ledger_show_heatmap');
       if (stored !== null) return stored === 'true';
@@ -92,14 +138,16 @@ export default function App() {
     setShowHeatMap((prev) => {
       const next = !prev;
       setShowHeatMapSettings(next);
-      try {
-        localStorage.setItem('ledger_show_heatmap', String(next));
-      } catch {
-        // ignore
+      if (!isDemoMode) {
+        try {
+          localStorage.setItem('ledger_show_heatmap', String(next));
+        } catch {
+          // ignore
+        }
       }
       return next;
     });
-  }, []);
+  }, [isDemoMode]);
 
   const handleToggleFiltersFromBezel = useCallback(() => {
     setShowOfflineMapCard(false);
@@ -153,7 +201,10 @@ export default function App() {
     trophyCardCatch ||
     isMoonModalOpen ||
     isPressureModalOpen ||
+    isRiverModalOpen ||
     isInstallModalOpen ||
+    demoInterceptAction ||
+    betaRequestModalState.isOpen ||
     mapLocationPicker
   );
 
@@ -182,7 +233,10 @@ export default function App() {
         trophyCardCatch ||
         isMoonModalOpen ||
         isPressureModalOpen ||
-        isInstallModalOpen
+        isRiverModalOpen ||
+        isInstallModalOpen ||
+        demoInterceptAction ||
+        betaRequestModalState.isOpen
       ) {
         setIsCatchModalOpen(false);
         setCatchModalPrefill(undefined);
@@ -191,7 +245,10 @@ export default function App() {
         setTrophyCardCatch(null);
         setIsMoonModalOpen(false);
         setIsPressureModalOpen(false);
+        setIsRiverModalOpen(false);
         setIsInstallModalOpen(false);
+        setDemoInterceptAction(null);
+        setBetaRequestModalState({ isOpen: false, initialEmail: null });
         modalOpenRef.current = false;
         return;
       }
@@ -211,15 +268,125 @@ export default function App() {
     trophyCardCatch,
     isMoonModalOpen,
     isPressureModalOpen,
+    isRiverModalOpen,
     isInstallModalOpen,
+    demoInterceptAction,
+    betaRequestModalState.isOpen,
     activeView,
   ]);
 
-  // Load from IndexedDB on initial mount, migrate any legacy localStorage catches once, and request persistent storage
+  // Subscribe to Firebase Auth & Closed Beta Allowlist state
   useEffect(() => {
+    const unsubUser = offlineSyncService.subscribeAuthUser((user) => {
+      setAuthUser(user);
+    });
+    const unsubReady = offlineSyncService.subscribeAuthReady((ready) => {
+      setAuthReady(ready);
+    });
+    const unsubDenied = offlineSyncService.subscribeBetaDenied((email) => {
+      setDeniedBetaEmail(email);
+    });
+    return () => {
+      unsubUser();
+      unsubReady();
+      unsubDenied();
+    };
+  }, []);
+
+  // Admin-only live badge counter for pending Closed Beta access requests
+  useEffect(() => {
+    if (!isVerifiedAdminUser) {
+      setPendingBetaRequestCount(0);
+      return;
+    }
+    const unsub = subscribeToBetaRequests(
+      (reqs) => {
+        setPendingBetaRequestCount(reqs.filter((r) => r.status === 'pending').length);
+      },
+      () => {
+        // Silently ignore badge errors; AdminBetaManager surfaces full errors in Settings
+      }
+    );
+    return () => unsub();
+  }, [isVerifiedAdminUser]);
+
+  // Public Read-Only Demo Snapshot loader (never touches IndexedDB or localStorage)
+  const loadPublicDemoSnapshot = useCallback(async () => {
+    setIsDemoLoading(true);
+    setDemoLoadError(null);
+    try {
+      const demoCatches = await fetchPublicDemoCatches();
+      setCatches(demoCatches);
+    } catch (err: any) {
+      console.error('Failed to load Public Demo snapshot:', err);
+      setDemoLoadError(err?.message || 'Unable to load public demo catches right now.');
+    } finally {
+      setIsDemoLoading(false);
+    }
+  }, []);
+
+  // Enter Public Read-Only Demo Mode from Closed Beta Gate
+  const handleEnterDemo = useCallback(() => {
+    offlineSyncService.detachCloudSyncForDemo();
+    setDemoModeActive(true);
+    setSelectedCatch(null);
+    setTrophyCardCatch(null);
+    setIsCatchModalOpen(false);
+    setMapLocationPicker(null);
+    setDemoInterceptAction(null);
+    setCatches([]);
+    setActiveView('map');
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('demo', 'true');
+      window.history.replaceState({}, '', url.pathname + url.search);
+    } catch {
+      // ignore
+    }
+    setIsDemoMode(true);
+  }, []);
+
+  // Transition from Demo Mode into an Authorized Closed Beta account
+  const handleAuthorizedSignInFromDemo = useCallback(() => {
+    setDemoModeActive(false);
+    setDemoInterceptAction(null);
+    setSelectedCatch(null);
+    setTrophyCardCatch(null);
+    setDemoLoadError(null);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('demo');
+      const nextSearch = url.searchParams.toString();
+      window.history.replaceState({}, '', url.pathname + (nextSearch ? `?${nextSearch}` : ''));
+    } catch {
+      // ignore
+    }
+    setIsDemoMode(false);
+    offlineSyncService.attachUserCloudSync();
+  }, []);
+
+  // Load catches based on mode:
+  // - Demo Mode: fetch exclusively from public_demo_catches (zero IndexedDB/localStorage access)
+  // - Authorized Beta User: hydrate IndexedDB + legacy migration + cloud real-time sync
+  // - Unauthenticated on Gate: clear in-memory catches
+  useEffect(() => {
+    if (isDemoMode) {
+      loadPublicDemoSnapshot();
+      return;
+    }
+
+    if (!isAuthorizedBetaUser) {
+      setCatches([]);
+      setSelectedCatch(null);
+      setTrophyCardCatch(null);
+      return;
+    }
+
+    let cancelled = false;
     requestPersistentStorage().catch(() => {});
 
     loadCatchesFromIndexedDB().then(async (idbCatches) => {
+      if (cancelled) return;
       const legacyLocal = loadCatches();
 
       if (legacyLocal.length > 0) {
@@ -238,9 +405,9 @@ export default function App() {
           await saveAllCatchesToIndexedDB(mergedList).catch(() => {});
         }
         clearLegacyLocalStorageCatches();
-        setCatches(mergedList);
+        if (!cancelled) setCatches(mergedList);
       } else {
-        setCatches(idbCatches);
+        if (!cancelled) setCatches(idbCatches);
       }
 
       // Proactively heal any orphaned photo blobs or un-synced queue items from previous sessions
@@ -248,6 +415,7 @@ export default function App() {
     });
 
     const unsubscribe = offlineSyncService.subscribeCatchesUpdate((updatedCatches) => {
+      if (cancelled) return;
       setCatches(updatedCatches);
       setSelectedCatch((prev) =>
         prev ? updatedCatches.find((c) => c.id === prev.id) || prev : null
@@ -257,8 +425,11 @@ export default function App() {
       );
     });
 
-    return () => unsubscribe();
-  }, []);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [isDemoMode, isAuthorizedBetaUser, loadPublicDemoSnapshot]);
 
   // GPS Telemetry State (seeded with last-known coordinates only for initial map framing;
   // status stays 'searching' with isLiveFix: false until real hardware GPS responds)
@@ -305,10 +476,17 @@ export default function App() {
     dateRange: 'all',
     minWeightLbs: 0,
     searchQuery: '',
+    minSpotFish: 0,
+    multiDaySpotsOnly: false,
+    spotRadiusYards: 100,
   });
 
   // Handle Mode Change
   const handleModeChange = (newMode: FishingMode) => {
+    if (isDemoMode) {
+      setDemoInterceptAction('Change Fishing Mode');
+      return;
+    }
     setMode(newMode);
     saveFishingMode(newMode);
   };
@@ -455,6 +633,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!isDemoMode && !isAuthorizedBetaUser) {
+      return;
+    }
     startGpsWatch();
     return () => {
       if (watchIdRef.current !== null) {
@@ -465,10 +646,13 @@ export default function App() {
         }
       }
     };
-  }, [startGpsWatch]);
+  }, [startGpsWatch, isDemoMode, isAuthorizedBetaUser]);
 
   // Resume or refresh GPS watch when mobile phone screen turns on, unlocks, or tab is resumed
   useEffect(() => {
+    if (!isDemoMode && !isAuthorizedBetaUser) {
+      return;
+    }
     const handleResume = () => {
       if (document.visibilityState === 'visible') {
         startGpsWatch();
@@ -484,17 +668,29 @@ export default function App() {
       window.removeEventListener('pageshow', handleResume);
       window.removeEventListener('focus', handleResume);
     };
-  }, [startGpsWatch]);
+  }, [startGpsWatch, isDemoMode, isAuthorizedBetaUser]);
 
   // Quantize coordinates to ~0.05° (~3.5 miles) to prevent continuous re-fetches from GPS micro-jitter
   const quantizedLat = gpsState.lat !== null ? Math.round(gpsState.lat * 20) / 20 : null;
   const quantizedLon = gpsState.lon !== null ? Math.round(gpsState.lon * 20) / 20 : null;
+  const firstCatchLat = catches[0]?.lat != null ? Math.round(catches[0].lat * 20) / 20 : null;
+  const firstCatchLon = catches[0]?.lon != null ? Math.round(catches[0].lon * 20) / 20 : null;
 
   // Fetch Live Weather & USGS Water Stage when GPS is active or vessel moves to a new river pool
   useEffect(() => {
+    if (!isDemoMode && !isAuthorizedBetaUser) {
+      return;
+    }
     const latestCatch = catches[0];
-    const targetLat = gpsState.lat ?? (latestCatch?.lat ?? 32.4610);
-    const targetLon = gpsState.lon ?? (latestCatch?.lon ?? -84.9877);
+    // In Demo Mode without a live visitor GPS fix, anchor telemetry to the real demo river pool
+    const targetLat =
+      isDemoMode && !gpsState.isLiveFix && latestCatch?.lat != null
+        ? latestCatch.lat
+        : gpsState.lat ?? (latestCatch?.lat ?? 32.4610);
+    const targetLon =
+      isDemoMode && !gpsState.isLiveFix && latestCatch?.lon != null
+        ? latestCatch.lon
+        : gpsState.lon ?? (latestCatch?.lon ?? -84.9877);
 
     setSolunar(calculateSolunar(new Date(), targetLat, targetLon));
 
@@ -519,13 +715,13 @@ export default function App() {
       isMounted = false;
       clearInterval(interval);
     };
-  }, [quantizedLat, quantizedLon]);
+  }, [quantizedLat, quantizedLon, firstCatchLat, firstCatchLon, isDemoMode, isAuthorizedBetaUser, gpsState.isLiveFix]);
 
   // Auto-bank 50-mile radius around launch location when online (e.g. at boat ramp).
   // CRITICAL: Only auto-bank AFTER GPS has achieved a verified 'locked' status for the current session!
   // This completely prevents banking stale or hardcoded startup coordinates.
   useEffect(() => {
-    if (!navigator.onLine) return;
+    if (isDemoMode || !isAuthorizedBetaUser || !navigator.onLine) return;
     if (
       gpsState.status !== 'locked' ||
       !gpsState.isLiveFix ||
@@ -543,10 +739,14 @@ export default function App() {
     }, 1200);
 
     return () => clearTimeout(timer);
-  }, [quantizedLat, quantizedLon, gpsState.status, gpsState.isLiveFix]);
+  }, [quantizedLat, quantizedLon, gpsState.status, gpsState.isLiveFix, isDemoMode, isAuthorizedBetaUser]);
 
   // Catch Operations
   const handleSaveNewCatch = async (newLog: CatchLog, photoBlob?: Blob | null) => {
+    if (isDemoMode) {
+      setDemoInterceptAction('Log Catch');
+      return;
+    }
     // Remember the angler's Boat/Bank selection for the next catch
     if (newLog.mode && newLog.mode !== mode) {
       handleModeChange(newLog.mode);
@@ -572,6 +772,10 @@ export default function App() {
   };
 
   const handleUpdateCatch = async (id: string, updates: Partial<CatchLog>, photoBlob?: Blob | null) => {
+    if (isDemoMode) {
+      setDemoInterceptAction('Edit Catch');
+      return;
+    }
     // Always mark updates as unsynced with a fresh updatedAt so newer local edits never get overwritten by cloud
     const enrichedUpdates: Partial<CatchLog> = {
       ...updates,
@@ -604,6 +808,10 @@ export default function App() {
   };
 
   const handleDeleteCatch = async (id: string) => {
+    if (isDemoMode) {
+      setDemoInterceptAction('Delete Catch');
+      return;
+    }
     setCatches((prev) => prev.filter((item) => item.id !== id));
     if (selectedCatch && selectedCatch.id === id) {
       setSelectedCatch(null);
@@ -621,17 +829,29 @@ export default function App() {
   };
 
   const handleResetCatches = () => {
+    if (isDemoMode) {
+      setDemoInterceptAction('Load Sample Catches');
+      return;
+    }
     saveCatches(SAMPLE_CATCHES);
     setCatches(SAMPLE_CATCHES);
   };
 
   const handleClearAllCatches = () => {
+    if (isDemoMode) {
+      setDemoInterceptAction('Clear All Logs');
+      return;
+    }
     clearAllCatches();
     setCatches([]);
     setSelectedCatch(null);
   };
 
   const handleImportCatches = (imported: CatchLog[]) => {
+    if (isDemoMode) {
+      setDemoInterceptAction('Import Catch Backup');
+      return;
+    }
     saveCatches(imported);
     setCatches(imported);
   };
@@ -651,6 +871,10 @@ export default function App() {
     coords?: { lat: number; lon: number },
     prefillData?: any
   ) => {
+    if (isDemoMode) {
+      setDemoInterceptAction(coords ? 'Drop Catch Pin' : 'Log Catch');
+      return;
+    }
     setCatchModalPrefill(prefillData);
     const hasFreshLiveGps = Boolean(
       gpsState.status === 'locked' &&
@@ -684,6 +908,10 @@ export default function App() {
 
   // Start Interactive Map Reposition Mode for an existing catch pin
   const handleStartRepositionCatch = (catchLog: CatchLog) => {
+    if (isDemoMode) {
+      setDemoInterceptAction('Move Catch Pin');
+      return;
+    }
     setSelectedCatch(null);
     setActiveView('map');
     setMapLocationPicker({
@@ -697,6 +925,10 @@ export default function App() {
 
   // Start Interactive Map Picker while logging a new catch (preserves form state)
   const handlePickLocationForNewCatch = (currentCoords: { lat: number; lon: number }) => {
+    if (isDemoMode) {
+      setDemoInterceptAction('Pick Catch Location');
+      return;
+    }
     setActiveView('map');
     setMapLocationPicker({
       mode: 'pick_for_new_catch',
@@ -707,6 +939,11 @@ export default function App() {
   };
 
   const handleConfirmLocationPicker = async (coords: { lat: number; lon: number }) => {
+    if (isDemoMode) {
+      setMapLocationPicker(null);
+      setDemoInterceptAction('Move Catch Pin');
+      return;
+    }
     if (!mapLocationPicker) return;
 
     if (mapLocationPicker.mode === 'reposition_catch' && mapLocationPicker.catchId) {
@@ -738,6 +975,10 @@ export default function App() {
 
   // Log Successive Fish at an established waypoint/spot
   const handleLogAnotherAtSpot = (sourceCatch: CatchLog) => {
+    if (isDemoMode) {
+      setDemoInterceptAction('Log Catch at Waypoint');
+      return;
+    }
     setCatchModalInitialCoords({
       lat: sourceCatch.lat,
       lon: sourceCatch.lon,
@@ -767,6 +1008,10 @@ export default function App() {
     bottomStructure?: any;
     current?: any;
   }) => {
+    if (isDemoMode) {
+      setDemoInterceptAction('Deploy Tactical Setup');
+      return;
+    }
     const hasFreshLiveGps = Boolean(
       gpsState.status === 'locked' &&
         gpsState.isLiveFix &&
@@ -792,6 +1037,31 @@ export default function App() {
     setIsCatchModalOpen(true);
   };
 
+  // Invite-Only Closed Beta Auth Gate (when not in Public Read-Only Demo Mode)
+  if (!isDemoMode && !authReady) {
+    return (
+      <div className="min-h-[100dvh] w-full bg-slate-950 text-slate-100 flex flex-col items-center justify-center p-6 gap-4">
+        <div className="p-1.5 rounded-full bg-[#F97316] shadow-[0_0_25px_rgba(249,115,22,0.35)]">
+          <LogoGraphic size="lg" />
+        </div>
+        <div className="flex items-center gap-2 font-mono text-xs text-slate-300 tracking-wider uppercase">
+          <Loader2 className="w-4 h-4 animate-spin text-orange-400" />
+          <span>Verifying Beta Access...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isDemoMode && authReady && !isAuthorizedBetaUser) {
+    return (
+      <ClosedBetaGate
+        onEnterDemo={handleEnterDemo}
+        deniedEmail={deniedBetaEmail}
+        onClearDeniedEmail={() => offlineSyncService.clearBetaDenied()}
+      />
+    );
+  }
+
   return (
     <div className="h-[100dvh] max-h-[100dvh] w-full bg-slate-950 text-slate-100 flex flex-col overflow-hidden antialiased selection:bg-orange-500 selection:text-white">
       
@@ -806,18 +1076,28 @@ export default function App() {
         onOpenInstallModal={() => setIsInstallModalOpen(true)}
         isStandalone={isStandalone}
         isAnyModalOpen={isAnyModalOpen}
+        isDemoMode={isDemoMode}
+        onDemoIntercept={setDemoInterceptAction}
+        onOpenBetaSignIn={() => setDemoInterceptAction('Beta Tester Sign In')}
+        onOpenBetaRequest={() => setBetaRequestModalState({ isOpen: true, initialEmail: null })}
+        pendingBetaRequestCount={pendingBetaRequestCount}
       />
 
       {/* Live Environmental Ticker */}
       <LiveTicker
         weather={liveWeather}
         solunar={solunar}
+        lat={isDemoMode && !gpsState.isLiveFix && catches[0]?.lat != null ? catches[0].lat : gpsState.lat}
+        lon={isDemoMode && !gpsState.isLiveFix && catches[0]?.lon != null ? catches[0].lon : gpsState.lon}
         isMapView={activeView === 'map'}
         mapBezelControls={{
           heatActive: showHeatMap,
           onToggleHeat: handleToggleHeatFromBezel,
           activeFiltersCount:
-            (filterState.species.length > 0 ? 1 : 0) + (filterState.mode !== 'all' ? 1 : 0),
+            (filterState.species.length > 0 ? 1 : 0) +
+            (filterState.mode !== 'all' ? 1 : 0) +
+            (typeof filterState.month === 'number' || typeof filterState.year === 'number' ? 1 : 0) +
+            ((filterState.minSpotFish ?? 0) >= 2 || filterState.multiDaySpotsOnly ? 1 : 0),
           filterOpen: showFilterDrawer,
           onToggleFilters: handleToggleFiltersFromBezel,
           offlineOpen: showOfflineMapCard,
@@ -825,10 +1105,35 @@ export default function App() {
         }}
         onOpenMoonGuide={() => setIsMoonModalOpen(true)}
         onOpenPressureGuide={() => setIsPressureModalOpen(true)}
+        onOpenRiverGuide={() => setIsRiverModalOpen(true)}
       />
 
       {/* Main Viewport Router */}
       <main className="flex-1 min-h-0 relative flex flex-col overflow-hidden">
+        {isDemoMode && (isDemoLoading || demoLoadError) && (
+          <div className="pointer-events-auto absolute top-2 left-1/2 -translate-x-1/2 z-[1200] px-3.5 py-2 rounded-xl bg-slate-900/95 border border-orange-500/60 shadow-xl flex items-center gap-2.5 text-xs font-mono">
+            {isDemoLoading ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-orange-400 shrink-0" />
+                <span className="text-slate-200">Loading live public demo catches...</span>
+              </>
+            ) : (
+              <>
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="text-amber-200">{demoLoadError}</span>
+                <button
+                  type="button"
+                  onClick={loadPublicDemoSnapshot}
+                  className="px-2 py-0.5 rounded bg-orange-500 hover:bg-orange-400 text-slate-950 font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>Retry</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
         <div className={`flex-1 min-h-0 relative flex flex-col ${activeView === 'map' ? 'block' : 'hidden'}`}>
           <MapView
             catches={catches}
@@ -854,6 +1159,8 @@ export default function App() {
             setShowFilterDrawer={setShowFilterDrawer}
             showOfflineMapCard={showOfflineMapCard}
             setShowOfflineMapCard={setShowOfflineMapCard}
+            isDemoMode={isDemoMode}
+            onDemoIntercept={setDemoInterceptAction}
           />
         </div>
 
@@ -865,6 +1172,8 @@ export default function App() {
               onCenterOnMap={handleCenterOnMap}
               onDeleteCatch={handleDeleteCatch}
               onOpenTrophyCard={(log) => setTrophyCardCatch(log)}
+              isDemoMode={isDemoMode}
+              onDemoIntercept={setDemoInterceptAction}
             />
           </div>
         )}
@@ -876,6 +1185,56 @@ export default function App() {
               gpsState={gpsState}
               liveWeather={liveWeather}
               onDeploySetup={handleDeployTacticalSetup}
+              onSelectCatch={setSelectedCatch}
+              onViewOnMap={({ month, year, species }) => {
+                setFilterState((prev) => ({
+                  ...prev,
+                  dateRange: 'all',
+                  month,
+                  year,
+                  species: species ? [species] : [],
+                  minSpotFish: 0,
+                  multiDaySpotsOnly: false,
+                }));
+                // Focus map on the newest catch matching that period so the user lands right on the water
+                const matching = catches
+                  .filter((c) => {
+                    const d = new Date(c.timestamp);
+                    if (typeof month === 'number' && d.getMonth() !== month) return false;
+                    if (typeof year === 'number' && d.getFullYear() !== year) return false;
+                    if (species && c.species !== species) return false;
+                    return typeof c.lat === 'number' && typeof c.lon === 'number';
+                  })
+                  .sort((a, b) => b.timestamp - a.timestamp);
+                if (matching.length > 0) {
+                  setMapFocusTarget({
+                    lat: matching[0].lat,
+                    lon: matching[0].lon,
+                    timestamp: Date.now(),
+                  });
+                }
+                setActiveView('map');
+              }}
+              onViewSpotOnMap={({ spotId, lat, lon, minSpotFish, multiDaySpotsOnly, spotRadiusYards, species }) => {
+                setFilterState((prev) => ({
+                  ...prev,
+                  dateRange: 'all',
+                  month: null,
+                  year: null,
+                  species: species ? [species] : [],
+                  minSpotFish,
+                  multiDaySpotsOnly,
+                  spotRadiusYards,
+                }));
+                setMapFocusTarget({
+                  lat,
+                  lon,
+                  zoom: 16,
+                  spotId,
+                  timestamp: Date.now(),
+                });
+                setActiveView('map');
+              }}
             />
           </div>
         )}
@@ -891,6 +1250,11 @@ export default function App() {
               isStandalone={isStandalone}
               gpsState={gpsState}
               onReturnToMap={() => setActiveView('map')}
+              isDemoMode={isDemoMode}
+              onDemoIntercept={setDemoInterceptAction}
+              onOpenBetaRequest={(prefill) =>
+                setBetaRequestModalState({ isOpen: true, initialEmail: prefill || null })
+              }
             />
           </div>
         )}
@@ -904,9 +1268,11 @@ export default function App() {
         >
           {/* Offline Cache Indicator */}
           <div className="flex items-center space-x-2">
-            <span className="w-2 h-2 rounded-full bg-[#84CC16] animate-pulse"></span>
+            <span className={`w-2 h-2 rounded-full ${isDemoMode ? 'bg-orange-400' : 'bg-[#84CC16]'} animate-pulse`}></span>
             <span className="text-[10px] font-mono font-bold tracking-wider text-slate-300">
-              STORAGE: OFFLINE-FIRST INDEXEDDB
+              {isDemoMode
+                ? 'STORAGE: READ-ONLY PUBLIC DEMO (NO LOCAL WRITES)'
+                : 'STORAGE: OFFLINE-FIRST INDEXEDDB'}
             </span>
           </div>
 
@@ -957,7 +1323,7 @@ export default function App() {
       )}
 
       {/* Rapid Catch Logging Modal */}
-      {isCatchModalOpen && (
+      {isCatchModalOpen && !isDemoMode && (
         <CatchModal
           isOpen={isCatchModalOpen}
           isHiddenForMapPick={mapLocationPicker?.mode === 'pick_for_new_catch'}
@@ -988,6 +1354,8 @@ export default function App() {
           onRepositionOnMap={handleStartRepositionCatch}
           onOpenTrophyCard={(log) => setTrophyCardCatch(log)}
           onLogAnother={handleLogAnotherAtSpot}
+          isDemoMode={isDemoMode}
+          onDemoIntercept={setDemoInterceptAction}
         />
       )}
 
@@ -998,6 +1366,8 @@ export default function App() {
           onClose={() => setTrophyCardCatch(null)}
           catchLog={trophyCardCatch}
           allCatches={catches}
+          isDemoMode={isDemoMode}
+          onDemoIntercept={setDemoInterceptAction}
           onUpdatePhoto={(id, photoUrl, photoBlob, framing) =>
             handleUpdateCatch(
               id,
@@ -1013,6 +1383,24 @@ export default function App() {
         />
       )}
 
+      {/* Read-Only Demo Mode Write-Action Interception Modal */}
+      <DemoInterceptModal
+        isOpen={Boolean(demoInterceptAction)}
+        actionLabel={demoInterceptAction || ''}
+        onClose={() => setDemoInterceptAction(null)}
+        onAuthorizedSignIn={handleAuthorizedSignInFromDemo}
+        onOpenBetaRequest={(prefill) =>
+          setBetaRequestModalState({ isOpen: true, initialEmail: prefill || null })
+        }
+      />
+
+      {/* Catfish-First Closed Beta Access Request Modal (reachable from Demo & Settings) */}
+      <BetaRequestModal
+        isOpen={betaRequestModalState.isOpen}
+        onClose={() => setBetaRequestModalState({ isOpen: false, initialEmail: null })}
+        initialEmail={betaRequestModalState.initialEmail}
+      />
+
       {/* PWA Phone Installation Guide / Action Modal */}
       <PwaInstallModal
         isOpen={isInstallModalOpen}
@@ -1021,12 +1409,15 @@ export default function App() {
         onInstallSuccess={() => setDeferredPrompt(null)}
       />
 
-      {/* Lunar Fishing Master Guide Modal (Phase Deep Dive) */}
+      {/* Sun & Lunar Fishing Master Guide Modal (Phase Deep Dive + Sky Weather) */}
       {isMoonModalOpen && (
         <MoonCycleModal
           isOpen={isMoonModalOpen}
           onClose={() => setIsMoonModalOpen(false)}
           solunar={solunar}
+          weather={liveWeather}
+          lat={isDemoMode && !gpsState.isLiveFix && catches[0]?.lat != null ? catches[0].lat : gpsState.lat}
+          lon={isDemoMode && !gpsState.isLiveFix && catches[0]?.lon != null ? catches[0].lon : gpsState.lon}
         />
       )}
 
@@ -1036,6 +1427,85 @@ export default function App() {
           isOpen={isPressureModalOpen}
           onClose={() => setIsPressureModalOpen(false)}
           weather={liveWeather}
+        />
+      )}
+
+      {/* Plain-English River Current & Nearby USGS Gauge Picker Modal */}
+      {isRiverModalOpen && (
+        <RiverFlowModal
+          isOpen={isRiverModalOpen}
+          onClose={() => setIsRiverModalOpen(false)}
+          weather={liveWeather}
+          lat={
+            isDemoMode && !gpsState.isLiveFix && catches[0]?.lat != null
+              ? catches[0].lat
+              : gpsState.lat ?? 32.461
+          }
+          lon={
+            isDemoMode && !gpsState.isLiveFix && catches[0]?.lon != null
+              ? catches[0].lon
+              : gpsState.lon ?? -84.9877
+          }
+          onSelectGauge={(gauge) => {
+            setLiveWeather((prev) => {
+              if (!prev) return prev;
+              const target =
+                gauge ??
+                selectActiveGauge(
+                  prev.usgsNearbyGauges || [],
+                  null,
+                  prev.usgsHomeWatersGauge ?? null
+                );
+              return target ? applyUsgsGaugeToSnapshot(prev, target) : prev;
+            });
+          }}
+          onHomeWatersChanged={(homeGauge, config) => {
+            setLiveWeather((prev) => {
+              if (!prev) return prev;
+              const nextHomeGauge = config ? (homeGauge ?? prev.usgsHomeWatersGauge ?? null) : null;
+              const updatedBase = {
+                ...prev,
+                usgsHomeWatersGauge: nextHomeGauge,
+              };
+              const target = selectActiveGauge(
+                updatedBase.usgsNearbyGauges || [],
+                undefined,
+                nextHomeGauge,
+                config
+              );
+              if (target) {
+                return applyUsgsGaugeToSnapshot(updatedBase, target);
+              }
+              return {
+                ...updatedBase,
+                usgsFlowCfs: undefined,
+                usgsStageFt: undefined,
+                usgsStageDeltaFt: undefined,
+                usgsFlowChangePercent: undefined,
+                usgsFlowTrend: undefined,
+                usgsFlowLevel: undefined,
+                usgsFlowPlainLabel: undefined,
+                usgsSiteName: undefined,
+                usgsSiteId: undefined,
+                usgsDistanceMiles: undefined,
+                usgsBearingCompass: undefined,
+                usgsIsHomeWaters: false,
+              };
+            });
+          }}
+          onRefreshData={() => {
+            const targetLat =
+              isDemoMode && !gpsState.isLiveFix && catches[0]?.lat != null
+                ? catches[0].lat
+                : gpsState.lat ?? 32.461;
+            const targetLon =
+              isDemoMode && !gpsState.isLiveFix && catches[0]?.lon != null
+                ? catches[0].lon
+                : gpsState.lon ?? -84.9877;
+            getLiveEnvironmentalSnapshot(targetLat, targetLon, !navigator.onLine, true)
+              .then((snapshot) => setLiveWeather(snapshot))
+              .catch(() => {});
+          }}
         />
       )}
     </div>

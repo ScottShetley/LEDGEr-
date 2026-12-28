@@ -3,6 +3,7 @@ import {
   getUnsyncedCatchesFromIndexedDB,
   loadCatchesFromIndexedDB,
   markCatchAsSyncedInIndexedDB,
+  clearDeadCatchPhotoInIndexedDB,
   getStoredPhotoFromIndexedDB,
   saveCatchToIndexedDB,
   saveAllCatchesToIndexedDB,
@@ -14,24 +15,29 @@ import {
 } from '../utils/indexedDb';
 import {
   auth,
+  checkLiveBetaAccess,
   uploadCatchToFirestore,
   fetchCatchesFromFirestoreWithMeta,
   subscribeToUserCatches,
   deleteCatchFromFirestore,
   uploadCatchPhotoToStorage,
-  getCatchPhotoUrlFromStorage,
+  probeCatchPhotoInStorage,
+  clearDeadLegacyPhotoInFirestore,
   deleteCatchPhotoFromStorage,
   isFirestoreQuotaExhausted,
   markFirestoreQuotaExhausted,
   disableFirestoreNetwork,
   enableFirestoreNetwork,
 } from './firebase';
-import { User, onAuthStateChanged } from 'firebase/auth';
+import { User, onAuthStateChanged, signOut } from 'firebase/auth';
 import { compressForCloudSync } from '../utils/imageCompressor';
+import { isBetaAllowedEmail, isDemoModeActive, isHardcodedBetaEmail } from '../config/betaConfig';
 
 type SyncListener = (status: SyncStatusInfo) => void;
 type CatchesUpdateListener = (updatedCatches: CatchLog[]) => void;
 type AuthUserListener = (user: User | null) => void;
+type AuthReadyListener = (ready: boolean) => void;
+type BetaDeniedListener = (deniedEmail: string | null) => void;
 
 export interface SyncDetailedProgress {
   isSyncing: boolean;
@@ -51,9 +57,13 @@ class OfflineSyncService {
   private isSyncing: boolean = false;
   private lastSyncedAt: number | null = null;
   private currentUser: User | null = null;
+  private authReady: boolean = !auth;
+  private lastDeniedBetaEmail: string | null = null;
   private listeners: Set<SyncListener> = new Set();
   private catchesListeners: Set<CatchesUpdateListener> = new Set();
   private authListeners: Set<AuthUserListener> = new Set();
+  private authReadyListeners: Set<AuthReadyListener> = new Set();
+  private betaDeniedListeners: Set<BetaDeniedListener> = new Set();
   private progressListeners: Set<DetailedProgressListener> = new Set();
   private lastDetailedProgress: SyncDetailedProgress = {
     isSyncing: false,
@@ -68,9 +78,52 @@ class OfflineSyncService {
   private firestoreUnsubscribe: (() => void) | null = null;
   private photoStorageBackend: 'firebase_storage' | 'firestore_inline' | 'unknown' = 'unknown';
   private probedMissingStorageIds: Set<string> = new Set();
+  private activeCloudSyncPromise: Promise<{
+    success: boolean;
+    pushedCount: number;
+    pulledCount: number;
+    error?: string;
+  }> | null = null;
+  private pendingCloudResync: boolean = false;
+  private pendingForceAll: boolean = false;
 
   public getPhotoStorageBackend(): 'firebase_storage' | 'firestore_inline' | 'unknown' {
     return this.photoStorageBackend;
+  }
+
+  private extractReadableError(err: any): string {
+    const raw = (err?.message || String(err || 'Unknown sync error')).trim();
+    let msg = raw;
+    if (raw.startsWith('{') && raw.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.error === 'string' && parsed.error.trim()) {
+          msg = parsed.error.trim();
+        }
+      } catch {
+        // Keep raw string if not valid JSON
+      }
+    }
+    return msg.replace(/^FirebaseError:\s*/i, '').trim();
+  }
+
+  private summarizeSyncErrors(
+    failures: Array<{ species: string; reason: string }>
+  ): string {
+    if (failures.length === 0) return '';
+    if (failures.length === 1) {
+      return `${failures[0].species}: ${failures[0].reason}`;
+    }
+    const uniqueReasons = Array.from(new Set(failures.map((f) => f.reason)));
+    if (uniqueReasons.length === 1) {
+      return `${failures.length} catches failed to sync: ${uniqueReasons[0]}`;
+    }
+    const preview = failures
+      .slice(0, 3)
+      .map((f) => `${f.species}: ${f.reason}`)
+      .join(' • ');
+    const remaining = failures.length - 3;
+    return remaining > 0 ? `${preview} (+${remaining} more)` : preview;
   }
 
   private getUpdatedAtMs(catchLog: CatchLog): number {
@@ -89,24 +142,79 @@ class OfflineSyncService {
 
   constructor() {
     if (typeof window !== 'undefined') {
-      window.addEventListener('online', () => {
+      window.addEventListener('online', async () => {
         this.isOnline = true;
+        if (isDemoModeActive()) return;
         this.notifyStatus();
-        // Only trigger sync on reconnect if not quota exhausted
-        if (!isFirestoreQuotaExhausted()) {
+        // Re-verify live invite status on reconnect for non-admin testers (in case revoked while offline)
+        if (this.currentUser && !isHardcodedBetaEmail(this.currentUser.email)) {
+          const stillAllowed = await checkLiveBetaAccess(this.currentUser);
+          if (!stillAllowed && auth) {
+            await signOut(auth).catch(() => {});
+            return;
+          }
+        }
+        // Only trigger sync on reconnect if not quota exhausted and user is invited
+        if (this.currentUser && !isFirestoreQuotaExhausted()) {
           this.triggerSync();
         }
       });
 
       window.addEventListener('offline', () => {
         this.isOnline = false;
+        if (isDemoModeActive()) return;
         this.notifyStatus();
       });
 
       // Listen to Firebase Auth state (skip when Firebase config is absent)
       if (auth) {
         onAuthStateChanged(auth, async (user) => {
+          // Detach previous firestore listener if user changed
+          if (this.firestoreUnsubscribe) {
+            this.firestoreUnsubscribe();
+            this.firestoreUnsubscribe = null;
+          }
+          this.probedMissingStorageIds.clear();
+
+          // Enforce live Closed Beta invite allowlist on every auth state event
+          if (user) {
+            const allowed = await checkLiveBetaAccess(user);
+            if (!user.emailVerified || !allowed) {
+              const deniedEmail = user.email || '';
+              this.currentUser = null;
+              this.lastDeniedBetaEmail = deniedEmail;
+              this.authReady = true;
+
+              // Sign out unauthorized account immediately without reading or writing anything
+              await signOut(auth).catch(() => {});
+
+              this.authListeners.forEach((fn) => {
+                try {
+                  fn(null);
+                } catch (e) {
+                  console.error('Error in auth listener:', e);
+                }
+              });
+              this.authReadyListeners.forEach((fn) => {
+                try {
+                  fn(true);
+                } catch {}
+              });
+              this.betaDeniedListeners.forEach((fn) => {
+                try {
+                  fn(deniedEmail);
+                } catch {}
+              });
+              return;
+            }
+          }
+
           this.currentUser = user;
+          if (user) {
+            this.lastDeniedBetaEmail = null;
+          }
+          this.authReady = true;
+
           this.authListeners.forEach((fn) => {
             try {
               fn(user);
@@ -114,55 +222,85 @@ class OfflineSyncService {
               console.error('Error in auth listener:', e);
             }
           });
+          this.authReadyListeners.forEach((fn) => {
+            try {
+              fn(true);
+            } catch {}
+          });
 
-        // Detach previous firestore listener if user changed
-        if (this.firestoreUnsubscribe) {
-          this.firestoreUnsubscribe();
-          this.firestoreUnsubscribe = null;
-        }
-        this.probedMissingStorageIds.clear();
-
-        if (user) {
-          // If Firestore quota is exhausted, do not attempt cloud writes; keep app safely offline
-          if (isFirestoreQuotaExhausted()) {
-            this.notifyStatus();
+          // Never touch IndexedDB or private cloud sync while Public Read-Only Demo Mode is active
+          if (isDemoModeActive()) {
             return;
           }
 
-          // Immediately perform two-way reconciliation:
-          // 1. Upload local unsynced catches to Firestore
-          // 2. Download cloud catches from Firestore and merge
-          await this.syncWithCloudNow();
-
-          // Attach real-time Firestore listener for live updates across devices
-          this.firestoreUnsubscribe = subscribeToUserCatches(
-            user.uid,
-            async (cloudCatches, meta) => {
-              if (cloudCatches) {
-                const isAuthoritative = Boolean(
-                  !meta?.fromCache && this.isOnline && !isFirestoreQuotaExhausted()
-                );
-                await this.mergeCloudCatchesIntoLocal(cloudCatches, {
-                  pruneDeletedSynced: isAuthoritative,
-                });
-              }
-            },
-            (err) => {
-              console.warn('Real-time cloud subscription error:', err);
-            }
-          );
-        } else {
-          this.notifyStatus();
-        }
+          if (user) {
+            await this.attachUserCloudSync(user);
+          } else {
+            this.notifyStatus();
+          }
         });
       }
     }
   }
 
+  /**
+   * Attach two-way cloud sync and real-time Firestore listener for an authorized beta user.
+   * Called automatically on sign-in (when not in Demo Mode) or when transitioning out of Demo Mode.
+   */
+  public async attachUserCloudSync(user?: User | null): Promise<void> {
+    const targetUser = user ?? this.currentUser;
+    if (!targetUser || isDemoModeActive()) return;
+    if (!targetUser.emailVerified || !isBetaAllowedEmail(targetUser.email)) return;
+
+    if (this.firestoreUnsubscribe) {
+      this.firestoreUnsubscribe();
+      this.firestoreUnsubscribe = null;
+    }
+
+    // If Firestore quota is exhausted, do not attempt cloud writes; keep app safely offline
+    if (isFirestoreQuotaExhausted()) {
+      this.notifyStatus();
+      return;
+    }
+
+    // 1. Upload local unsynced catches & pull latest cloud catches
+    await this.syncWithCloudNow();
+
+    // Re-check Demo Mode before subscribing in case mode switched mid-await
+    if (isDemoModeActive() || this.currentUser?.uid !== targetUser.uid) return;
+
+    // 2. Attach real-time Firestore listener for live updates across devices
+    this.firestoreUnsubscribe = subscribeToUserCatches(
+      targetUser.uid,
+      async (cloudCatches, meta) => {
+        if (isDemoModeActive()) return;
+        if (cloudCatches) {
+          const isAuthoritative = Boolean(
+            !meta?.fromCache && this.isOnline && !isFirestoreQuotaExhausted()
+          );
+          await this.mergeCloudCatchesIntoLocal(cloudCatches, {
+            pruneDeletedSynced: isAuthoritative,
+          });
+        }
+      },
+      (err) => {
+        console.warn('Real-time cloud subscription error:', err);
+      }
+    );
+  }
+
+  public detachCloudSyncForDemo(): void {
+    if (this.firestoreUnsubscribe) {
+      this.firestoreUnsubscribe();
+      this.firestoreUnsubscribe = null;
+    }
+  }
+
   public subscribe(listener: SyncListener): () => void {
     this.listeners.add(listener);
-    // Emit immediate current state
-    this.getSyncStatus().then((status) => listener(status));
+    if (!isDemoModeActive()) {
+      this.getSyncStatus().then((status) => listener(status));
+    }
     return () => {
       this.listeners.delete(listener);
     };
@@ -181,6 +319,37 @@ class OfflineSyncService {
     return () => {
       this.authListeners.delete(listener);
     };
+  }
+
+  public subscribeAuthReady(listener: AuthReadyListener): () => void {
+    this.authReadyListeners.add(listener);
+    listener(this.authReady);
+    return () => {
+      this.authReadyListeners.delete(listener);
+    };
+  }
+
+  public isAuthReady(): boolean {
+    return this.authReady;
+  }
+
+  public subscribeBetaDenied(listener: BetaDeniedListener): () => void {
+    this.betaDeniedListeners.add(listener);
+    if (this.lastDeniedBetaEmail !== null) {
+      listener(this.lastDeniedBetaEmail);
+    }
+    return () => {
+      this.betaDeniedListeners.delete(listener);
+    };
+  }
+
+  public clearBetaDenied(): void {
+    this.lastDeniedBetaEmail = null;
+    this.betaDeniedListeners.forEach((fn) => {
+      try {
+        fn(null);
+      } catch {}
+    });
   }
 
   public subscribeDetailedProgress(listener: DetailedProgressListener): () => void {
@@ -261,6 +430,9 @@ class OfflineSyncService {
     cloudCatches: CatchLog[],
     options?: { pruneDeletedSynced?: boolean }
   ): Promise<CatchLog[]> {
+    if (isDemoModeActive()) {
+      return [];
+    }
     try {
       // First purge any poisoned app-logo fallback blobs from IndexedDB so real cloud URLs take effect
       const purgedCount = await purgePoisonedPhotosFromIndexedDB();
@@ -451,34 +623,57 @@ class OfflineSyncService {
   /**
    * Background recovery pass: checks Firebase Cloud Storage at users/{uid}/catches/{catchId}.jpg
    * once per session for catches whose Firestore photoUrl points to a wiped ephemeral /uploads/ path
-   * or whose metadata indicates a missing photo.
+   * or whose metadata indicates a missing photo. When Cloud Storage definitively returns
+   * storage/object-not-found and no valid local photo exists, self-heals the dead reference in
+   * IndexedDB and Firestore so future loads never repeat 404 probes.
    */
   private async recoverMissingPhotosFromStorage(
     userId: string,
     candidates: CatchLog[]
   ): Promise<void> {
-    let recoveredAny = false;
+    let updatedAny = false;
+    let cleanedDeadCount = 0;
 
     for (const c of candidates) {
       if (this.probedMissingStorageIds.has(c.id)) continue;
       this.probedMissingStorageIds.add(c.id);
 
       try {
-        const storageUrl = await getCatchPhotoUrlFromStorage(userId, c.id);
-        if (storageUrl) {
-          await markCatchAsSyncedInIndexedDB(c.id, storageUrl);
-          cacheRemotePhotoToIndexedDB(c.id, storageUrl).catch(() => {});
+        const probe = await probeCatchPhotoInStorage(userId, c.id);
+        if (probe.status === 'found') {
+          await markCatchAsSyncedInIndexedDB(c.id, probe.url);
+          cacheRemotePhotoToIndexedDB(c.id, probe.url).catch(() => {});
           if (!isFirestoreQuotaExhausted()) {
-            uploadCatchToFirestore(userId, { ...c, photoUrl: storageUrl }).catch(() => {});
+            uploadCatchToFirestore(userId, { ...c, photoUrl: probe.url }).catch(() => {});
           }
-          recoveredAny = true;
+          updatedAny = true;
+        } else if (probe.status === 'not_found') {
+          const existingLocalPhoto = await getStoredPhotoFromIndexedDB(c.id);
+          const hasValidLocalBlob =
+            Boolean(existingLocalPhoto?.blob) &&
+            !(await isPoisonedPhotoBlob(existingLocalPhoto?.blob));
+
+          if (!hasValidLocalBlob) {
+            await clearDeadCatchPhotoInIndexedDB(c.id).catch(() => {});
+            if (!isFirestoreQuotaExhausted()) {
+              await clearDeadLegacyPhotoInFirestore(userId, c.id).catch(() => {});
+            }
+            cleanedDeadCount++;
+            updatedAny = true;
+          }
         }
       } catch {
-        // ignore missing objects
+        // ignore transient probe errors
       }
     }
 
-    if (recoveredAny) {
+    if (cleanedDeadCount > 0) {
+      console.info(
+        `[CloudSync] Cleared ${cleanedDeadCount} unrecoverable legacy photo reference(s) in Firestore & local cache.`
+      );
+    }
+
+    if (updatedAny) {
       const refreshed = await loadCatchesFromIndexedDB();
       this.catchesListeners.forEach((fn) => {
         try {
@@ -501,10 +696,11 @@ class OfflineSyncService {
     pulledCount: number;
     error?: string;
   }> {
-    if (!this.currentUser) {
-      // If not logged in, trigger regular offline sync
-      const res = await this.triggerSync();
-      return { success: res.success, pushedCount: res.syncedCount, pulledCount: 0 };
+    if (isDemoModeActive()) {
+      return { success: false, pushedCount: 0, pulledCount: 0, error: 'Read-Only Demo Mode' };
+    }
+    if (!this.currentUser || !isBetaAllowedEmail(this.currentUser.email)) {
+      return { success: false, pushedCount: 0, pulledCount: 0, error: 'Invite-only Closed Beta account required' };
     }
 
     if (!this.isOnline) {
@@ -533,194 +729,255 @@ class OfflineSyncService {
       };
     }
 
+    // In-flight lock: coalesce overlapping manual/background sync calls into a queued follow-up pass
+    if (this.activeCloudSyncPromise) {
+      this.pendingCloudResync = true;
+      if (forceAll) this.pendingForceAll = true;
+      return this.activeCloudSyncPromise;
+    }
+
+    const run = this.executeCloudSyncLoop(forceAll).finally(() => {
+      this.activeCloudSyncPromise = null;
+    });
+    this.activeCloudSyncPromise = run;
+    return run;
+  }
+
+  private async executeCloudSyncLoop(initialForceAll: boolean): Promise<{
+    success: boolean;
+    pushedCount: number;
+    pulledCount: number;
+    error?: string;
+  }> {
     this.isSyncing = true;
     this.notifyStatus();
 
+    let totalPushedCount = 0;
+    let lastPulledCount = 0;
+    let lastFailures: Array<{ species: string; reason: string }> = [];
+    let currentForceAll = initialForceAll;
+    const maxPasses = 3;
+    let passCount = 0;
+
     try {
-      const userId = this.currentUser.uid;
+      do {
+        passCount++;
+        this.pendingCloudResync = false;
+        const passForceAll = currentForceAll || this.pendingForceAll;
+        currentForceAll = false;
+        this.pendingForceAll = false;
 
-      // 1. Get catches that actually need uploading
-      const localCatches = await loadCatchesFromIndexedDB();
-      const catchesToPush = forceAll
-        ? localCatches
-        : localCatches.filter(
-            (c) => !c.isSynced || typeof c.syncedAt !== 'number'
-          );
+        if (!this.currentUser || !this.isOnline || isFirestoreQuotaExhausted()) {
+          break;
+        }
 
-      let pushedCount = 0;
-      const failedErrors: string[] = [];
+        const userId = this.currentUser.uid;
 
-      if (catchesToPush.length === 0) {
-        this.notifyDetailedProgress({
-          isSyncing: true,
-          stage: 'downloading',
-          current: 0,
-          total: 0,
-          species: '',
-          pushedCount: 0,
-          failedCount: 0,
-          message: 'Local catches up to date. Fetching latest cloud catches...',
-        });
-      }
+        // 1. Get catches that actually need uploading
+        const localCatches = await loadCatchesFromIndexedDB();
+        const catchesToPush = passForceAll
+          ? localCatches
+          : localCatches.filter(
+              (c) => !c.isSynced || typeof c.syncedAt !== 'number'
+            );
 
-      for (let i = 0; i < catchesToPush.length; i++) {
-        const catchLog = catchesToPush[i];
-        let permanentPhotoUrl = catchLog.photoUrl;
+        let pushedCount = 0;
+        const failedItems: Array<{ species: string; reason: string }> = [];
 
-        this.notifyDetailedProgress({
-          isSyncing: true,
-          stage: 'uploading',
-          current: i + 1,
-          total: catchesToPush.length,
-          species: catchLog.species || 'Catfish',
-          pushedCount,
-          failedCount: failedErrors.length,
-          message: `Syncing catch ${i + 1} of ${catchesToPush.length}: ${catchLog.species || 'Catfish'}...`,
-        });
+        if (catchesToPush.length === 0) {
+          this.notifyDetailedProgress({
+            isSyncing: true,
+            stage: 'downloading',
+            current: 0,
+            total: 0,
+            species: '',
+            pushedCount: totalPushedCount,
+            failedCount: 0,
+            message: 'Local catches up to date. Fetching latest cloud catches...',
+          });
+        }
 
-        // Upload photo to Firebase Cloud Storage (permanent GCS bucket) when available,
-        // with automatic fallback to compressed inline data URL if Storage isn't enabled yet.
-        try {
-          const photoRecord = await getStoredPhotoFromIndexedDB(catchLog.id);
-          const alreadyPermanentUrl =
-            photoRecord?.isSynced &&
-            photoRecord.permanentUrl &&
-            photoRecord.permanentUrl.startsWith('https://');
+        for (let i = 0; i < catchesToPush.length; i++) {
+          const catchLog = catchesToPush[i];
+          let permanentPhotoUrl = catchLog.photoUrl;
 
-          if (alreadyPermanentUrl && photoRecord?.permanentUrl) {
-            permanentPhotoUrl = photoRecord.permanentUrl;
-            this.photoStorageBackend = 'firebase_storage';
-          } else {
-            let blobToUpload: Blob | null = photoRecord?.blob ?? null;
+          this.notifyDetailedProgress({
+            isSyncing: true,
+            stage: 'uploading',
+            current: i + 1,
+            total: catchesToPush.length,
+            species: catchLog.species || 'Catfish',
+            pushedCount: totalPushedCount + pushedCount,
+            failedCount: failedItems.length,
+            message: `Syncing catch ${i + 1} of ${catchesToPush.length}: ${catchLog.species || 'Catfish'}...`,
+          });
 
-            if (
-              !blobToUpload &&
-              catchLog.photoUrl &&
-              (catchLog.photoUrl.startsWith('data:image/') || catchLog.photoUrl.startsWith('blob:'))
-            ) {
-              try {
-                const res = await fetch(catchLog.photoUrl);
-                blobToUpload = await res.blob();
-              } catch {
-                // ignore
+          // Upload photo to Firebase Cloud Storage (permanent GCS bucket) when available,
+          // with automatic fallback to compressed inline data URL if Storage isn't enabled yet.
+          try {
+            const photoRecord = await getStoredPhotoFromIndexedDB(catchLog.id);
+            const alreadyPermanentUrl =
+              photoRecord?.isSynced &&
+              photoRecord.permanentUrl &&
+              photoRecord.permanentUrl.startsWith('https://');
+
+            if (alreadyPermanentUrl && photoRecord?.permanentUrl) {
+              permanentPhotoUrl = photoRecord.permanentUrl;
+              this.photoStorageBackend = 'firebase_storage';
+            } else {
+              let blobToUpload: Blob | null = photoRecord?.blob ?? null;
+
+              if (
+                !blobToUpload &&
+                catchLog.photoUrl &&
+                (catchLog.photoUrl.startsWith('data:image/') || catchLog.photoUrl.startsWith('blob:'))
+              ) {
+                try {
+                  const res = await fetch(catchLog.photoUrl);
+                  blobToUpload = await res.blob();
+                } catch {
+                  // ignore
+                }
               }
-            }
 
-            if (blobToUpload && blobToUpload.size > 0 && !(await isPoisonedPhotoBlob(blobToUpload))) {
-              try {
-                const downloadUrl = await uploadCatchPhotoToStorage(userId, catchLog.id, blobToUpload);
-                permanentPhotoUrl = downloadUrl;
-                this.photoStorageBackend = 'firebase_storage';
-              } catch (storageErr: any) {
-                // Firebase Storage not enabled yet or temporarily unavailable — gracefully fall back
-                console.warn(
-                  `Firebase Cloud Storage unavailable for ${catchLog.id} (falling back to inline Firestore sync):`,
-                  storageErr?.code || storageErr?.message || storageErr
-                );
-                this.photoStorageBackend = 'firestore_inline';
-                const cloudDataUrl = await compressForCloudSync(blobToUpload);
-                if (cloudDataUrl) {
-                  permanentPhotoUrl = cloudDataUrl;
+              if (blobToUpload && blobToUpload.size > 0 && !(await isPoisonedPhotoBlob(blobToUpload))) {
+                try {
+                  const downloadUrl = await uploadCatchPhotoToStorage(userId, catchLog.id, blobToUpload);
+                  permanentPhotoUrl = downloadUrl;
+                  this.photoStorageBackend = 'firebase_storage';
+                } catch (storageErr: any) {
+                  // Firebase Storage not enabled yet or temporarily unavailable — gracefully fall back
+                  console.warn(
+                    `Firebase Cloud Storage unavailable for ${catchLog.id} (falling back to inline Firestore sync):`,
+                    storageErr?.code || storageErr?.message || storageErr
+                  );
+                  this.photoStorageBackend = 'firestore_inline';
+                  const cloudDataUrl = await compressForCloudSync(blobToUpload);
+                  if (cloudDataUrl) {
+                    permanentPhotoUrl = cloudDataUrl;
+                  }
                 }
               }
             }
+          } catch (photoErr) {
+            console.warn(`Photo cloud sync skipped for ${catchLog.id}:`, photoErr);
           }
-        } catch (photoErr) {
-          console.warn(`Photo cloud sync skipped for ${catchLog.id}:`, photoErr);
+
+          // Never persist ephemeral blob: URLs to Firestore — and NEVER wipe an existing cloud photo
+          // if a local blob couldn't be resolved (leave photoUrl undefined so Firestore merge keeps it).
+          let photoUrlForFirestore: string | undefined = permanentPhotoUrl;
+          if (photoUrlForFirestore && photoUrlForFirestore.startsWith('blob:')) {
+            const existingPhotoRec = await getStoredPhotoFromIndexedDB(catchLog.id).catch(() => null);
+            if (
+              existingPhotoRec?.permanentUrl &&
+              (existingPhotoRec.permanentUrl.startsWith('https://') ||
+                existingPhotoRec.permanentUrl.startsWith('data:image/'))
+            ) {
+              photoUrlForFirestore = existingPhotoRec.permanentUrl;
+            } else {
+              photoUrlForFirestore = undefined;
+            }
+          }
+
+          try {
+            const effectiveUpdatedAt = catchLog.updatedAt || new Date().toISOString();
+            const preparedCatch: CatchLog = {
+              ...catchLog,
+              photoUrl: photoUrlForFirestore,
+              isSynced: true,
+              syncedAt: Date.now(),
+              updatedAt: effectiveUpdatedAt,
+            };
+
+            // Upload catch document to Firestore under users/{userId}/catches/{catchId}
+            await uploadCatchToFirestore(userId, preparedCatch);
+            await markCatchAsSyncedInIndexedDB(
+              catchLog.id,
+              photoUrlForFirestore,
+              catchLog.updatedAt
+            );
+            pushedCount++;
+          } catch (uploadErr: any) {
+            const readableErr = this.extractReadableError(uploadErr);
+            console.warn(`Failed to push catch ${catchLog.id} (${catchLog.species}) to Firestore:`, uploadErr);
+
+            if (
+              readableErr.includes('resource-exhausted') ||
+              readableErr.includes('Quota limit exceeded') ||
+              isFirestoreQuotaExhausted()
+            ) {
+              markFirestoreQuotaExhausted();
+              disableFirestoreNetwork().catch(() => {});
+              failedItems.push({
+                species: catchLog.species || 'Catch',
+                reason: 'Firebase daily free write quota limit reached (resets daily at midnight PT). Local catches remain saved offline.',
+              });
+              // Stop attempting further writes today to prevent repeated errors
+              break;
+            } else {
+              failedItems.push({
+                species: catchLog.species || 'Catch',
+                reason: readableErr,
+              });
+            }
+          }
         }
 
-        // Never persist ephemeral blob: URLs to Firestore — and NEVER wipe an existing cloud photo
-        // if a local blob couldn't be resolved (leave photoUrl undefined so Firestore merge keeps it).
-        let photoUrlForFirestore: string | undefined = permanentPhotoUrl;
-        if (photoUrlForFirestore && photoUrlForFirestore.startsWith('blob:')) {
-          const existingPhotoRec = await getStoredPhotoFromIndexedDB(catchLog.id).catch(() => null);
-          if (
-            existingPhotoRec?.permanentUrl &&
-            (existingPhotoRec.permanentUrl.startsWith('https://') ||
-              existingPhotoRec.permanentUrl.startsWith('data:image/'))
-          ) {
-            photoUrlForFirestore = existingPhotoRec.permanentUrl;
-          } else {
-            photoUrlForFirestore = undefined;
-          }
-        }
+        totalPushedCount += pushedCount;
+        lastFailures = failedItems;
 
-        try {
-          const preparedCatch: CatchLog = {
-            ...catchLog,
-            photoUrl: photoUrlForFirestore,
-            isSynced: true,
-            syncedAt: Date.now(),
-            updatedAt: catchLog.updatedAt || new Date().toISOString(),
-          };
+        // 2. Fetch all cloud catches from Firestore
+        this.notifyDetailedProgress({
+          isSyncing: true,
+          stage: 'downloading',
+          current: localCatches.length,
+          total: localCatches.length,
+          species: '',
+          pushedCount: totalPushedCount,
+          failedCount: failedItems.length,
+          message: 'Synchronizing latest cloud catches to this device...',
+        });
 
-          // Upload catch document to Firestore under users/{userId}/catches/{catchId}
-          await uploadCatchToFirestore(userId, preparedCatch);
-          await markCatchAsSyncedInIndexedDB(catchLog.id, photoUrlForFirestore);
-          pushedCount++;
-        } catch (uploadErr: any) {
-          const errString = uploadErr?.message || String(uploadErr);
-          console.warn(`Failed to push catch ${catchLog.id} (${catchLog.species}) to Firestore:`, uploadErr);
-          
-          if (
-            errString.includes('resource-exhausted') ||
-            errString.includes('Quota limit exceeded') ||
-            isFirestoreQuotaExhausted()
-          ) {
-            markFirestoreQuotaExhausted();
-            disableFirestoreNetwork().catch(() => {});
-            failedErrors.push('Firebase daily free write quota limit reached (resets daily at midnight PT). Local catches remain 100% saved offline.');
-            // Stop attempting further writes today to prevent repeated errors
-            break;
-          } else {
-            failedErrors.push(`${catchLog.species}: ${errString}`);
-          }
-        }
-      }
-
-      // 2. Fetch all cloud catches from Firestore
-      this.notifyDetailedProgress({
-        isSyncing: true,
-        stage: 'downloading',
-        current: localCatches.length,
-        total: localCatches.length,
-        species: '',
-        pushedCount,
-        failedCount: failedErrors.length,
-        message: 'Synchronizing latest cloud catches to this device...',
-      });
-
-      const { catches: cloudCatches, authoritative } = await fetchCatchesFromFirestoreWithMeta(userId);
-      await this.mergeCloudCatchesIntoLocal(cloudCatches, {
-        pruneDeletedSynced: authoritative && this.isOnline && !isFirestoreQuotaExhausted(),
-      });
+        const { catches: cloudCatches, authoritative } = await fetchCatchesFromFirestoreWithMeta(userId);
+        lastPulledCount = cloudCatches.length;
+        await this.mergeCloudCatchesIntoLocal(cloudCatches, {
+          pruneDeletedSynced: authoritative && this.isOnline && !isFirestoreQuotaExhausted(),
+        });
+      } while (
+        this.pendingCloudResync &&
+        passCount < maxPasses &&
+        this.isOnline &&
+        !isFirestoreQuotaExhausted()
+      );
 
       this.lastSyncedAt = Date.now();
       this.isSyncing = false;
       this.notifyStatus();
 
-      const finalMessage = failedErrors.length > 0
-        ? `Uploaded ${pushedCount} of ${localCatches.length} catches (${failedErrors.length} failed). Pulled ${cloudCatches.length} cloud records.`
-        : `Successfully synced all ${pushedCount} catches with Google Cloud!`;
+      const errorSummary = this.summarizeSyncErrors(lastFailures);
+      const finalMessage = lastFailures.length > 0
+        ? `Uploaded ${totalPushedCount} catches (${lastFailures.length} failed). Pulled ${lastPulledCount} cloud records.`
+        : `Successfully synced ${totalPushedCount} catches with Google Cloud!`;
 
       this.notifyDetailedProgress({
         isSyncing: false,
-        stage: failedErrors.length > 0 ? 'error' : 'complete',
-        current: localCatches.length,
-        total: localCatches.length,
+        stage: lastFailures.length > 0 ? 'error' : 'complete',
+        current: totalPushedCount,
+        total: totalPushedCount + lastFailures.length,
         species: '',
-        pushedCount,
-        failedCount: failedErrors.length,
+        pushedCount: totalPushedCount,
+        failedCount: lastFailures.length,
         message: finalMessage,
       });
 
       return {
-        success: failedErrors.length === 0,
-        pushedCount,
-        pulledCount: cloudCatches.length,
-        error: failedErrors.length > 0 ? failedErrors.join('; ') : undefined,
+        success: lastFailures.length === 0,
+        pushedCount: totalPushedCount,
+        pulledCount: lastPulledCount,
+        error: lastFailures.length > 0 ? errorSummary : undefined,
       };
     } catch (err: any) {
+      const readableErr = this.extractReadableError(err);
       console.error('Cloud sync failed:', err);
       this.isSyncing = false;
       this.notifyStatus();
@@ -730,15 +987,15 @@ class OfflineSyncService {
         current: 0,
         total: 0,
         species: '',
-        pushedCount: 0,
+        pushedCount: totalPushedCount,
         failedCount: 1,
-        message: err.message || 'Cloud sync failed',
+        message: readableErr || 'Cloud sync failed',
       });
       return {
         success: false,
-        pushedCount: 0,
-        pulledCount: 0,
-        error: err.message || 'Cloud sync failed',
+        pushedCount: totalPushedCount,
+        pulledCount: lastPulledCount,
+        error: readableErr || 'Cloud sync failed',
       };
     }
   }
@@ -747,13 +1004,26 @@ class OfflineSyncService {
    * Run background sync for all unsynced catches and attached photos
    */
   public async triggerSync(): Promise<{ success: boolean; syncedCount: number }> {
-    if (this.isSyncing) {
+    if (isDemoModeActive()) {
+      return { success: false, syncedCount: 0 };
+    }
+    if (!this.currentUser || !isBetaAllowedEmail(this.currentUser.email)) {
       return { success: false, syncedCount: 0 };
     }
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       this.isOnline = false;
       this.notifyStatus();
+      return { success: false, syncedCount: 0 };
+    }
+
+    if (this.isSyncing) {
+      // Queue a follow-up pass so post-edit changes (e.g. editing species/weight right after adding a photo) are never dropped
+      this.pendingCloudResync = true;
+      if (this.activeCloudSyncPromise) {
+        const res = await this.activeCloudSyncPromise;
+        return { success: res.success, syncedCount: res.pushedCount };
+      }
       return { success: false, syncedCount: 0 };
     }
 
@@ -908,6 +1178,9 @@ class OfflineSyncService {
     repairedCount: number;
     totalPhotosFound: number;
   }> {
+    if (isDemoModeActive()) {
+      return { success: false, repairedCount: 0, totalPhotosFound: 0 };
+    }
     try {
       await purgePoisonedPhotosFromIndexedDB();
       const { repairAndResyncLocalCatches } = await import('../utils/indexedDb');
@@ -943,6 +1216,9 @@ class OfflineSyncService {
     catchLog: CatchLog,
     photoBlob?: Blob | null
   ): Promise<CatchLog> {
+    if (isDemoModeActive()) {
+      return catchLog;
+    }
     const isOnlineNow = typeof navigator !== 'undefined' && navigator.onLine;
 
     const preparedLog: CatchLog = {
@@ -968,12 +1244,14 @@ class OfflineSyncService {
   }
 
   public async deleteCatchPhotoFromCloud(catchId: string): Promise<void> {
+    if (isDemoModeActive()) return;
     if (this.currentUser && !isFirestoreQuotaExhausted()) {
       await deleteCatchPhotoFromStorage(this.currentUser.uid, catchId).catch(() => {});
     }
   }
 
   public async deleteCatchEverywhere(catchId: string): Promise<void> {
+    if (isDemoModeActive()) return;
     if (this.currentUser && !isFirestoreQuotaExhausted()) {
       await Promise.allSettled([
         deleteCatchFromFirestore(this.currentUser.uid, catchId).catch((err) => {
@@ -989,6 +1267,7 @@ class OfflineSyncService {
   }
 
   public async retryCloudConnection(): Promise<void> {
+    if (isDemoModeActive()) return;
     await enableFirestoreNetwork();
     if (this.currentUser) {
       await this.syncWithCloudNow();
