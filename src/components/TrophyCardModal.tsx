@@ -52,6 +52,7 @@ interface TrophyCardModalProps {
       syncedAt?: number;
     }
   ) => void;
+  onToggleCardDownloaded?: (catchId: string, downloaded: boolean) => void;
   isDemoMode?: boolean;
   onDemoIntercept?: (action: string) => void;
 }
@@ -62,6 +63,7 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
   catchLog,
   allCatches,
   onUpdatePhoto,
+  onToggleCardDownloaded,
   isDemoMode = false,
   onDemoIntercept,
 }) => {
@@ -722,6 +724,9 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
 
       if (navigator.canShare && navigator.canShare(shareData)) {
         await navigator.share(shareData);
+        if (!currentCatch.cardDownloaded && !isDemoMode) {
+          onToggleCardDownloaded?.(currentCatch.id, true);
+        }
         setExportNotice('✓ Shared successfully to your social app!');
         setTimeout(() => setExportNotice(null), 3000);
       } else {
@@ -762,6 +767,10 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
         link.click();
       }
 
+      if (!currentCatch.cardDownloaded && !isDemoMode) {
+        onToggleCardDownloaded?.(currentCatch.id, true);
+      }
+
       setExportNotice('✓ Card exported in 1080×1500 high-res format (distortion-free)!');
       setTimeout(() => setExportNotice(null), 3000);
     } catch (e) {
@@ -770,6 +779,27 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
     } finally {
       setIsExporting(false);
     }
+  };
+
+  const isCardDownloaded = Boolean(currentCatch.cardDownloaded);
+  let downloadedDateLabel: string | null = null;
+  if (currentCatch.cardDownloadedAt) {
+    try {
+      downloadedDateLabel = new Date(currentCatch.cardDownloadedAt).toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+      });
+    } catch {
+      downloadedDateLabel = null;
+    }
+  }
+
+  const handleManualDownloadToggle = () => {
+    if (isDemoMode) {
+      onDemoIntercept?.('Mark Trophy Card Downloaded');
+      return;
+    }
+    onToggleCardDownloaded?.(currentCatch.id, !isCardDownloaded);
   };
 
   return (
@@ -795,11 +825,22 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
               <Award className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div>
-              <h2 className="font-extrabold text-xs sm:text-lg text-white font-mono uppercase tracking-wider flex items-center gap-1.5 sm:gap-2">
+              <h2 className="font-extrabold text-xs sm:text-lg text-white font-mono uppercase tracking-wider flex items-center gap-1.5 sm:gap-2 flex-wrap">
                 <span>{isTheaterMode ? 'SHOWCASE THEATER' : 'TACTICAL BASEBALL CARD STUDIO'}</span>
                 <span className="text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30">
                   {getCardNumber()}
                 </span>
+                {isCardDownloaded && (
+                  <button
+                    type="button"
+                    onClick={handleManualDownloadToggle}
+                    title={`Downloaded${downloadedDateLabel ? ` ${downloadedDateLabel}` : ''} — tap to clear checkmark`}
+                    className="inline-flex items-center gap-1 text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-mono font-bold transition cursor-pointer"
+                  >
+                    <Check className="w-3 h-3 stroke-[3]" />
+                    <span>Downloaded</span>
+                  </button>
+                )}
               </h2>
               <p className="text-[10px] sm:text-[11px] font-mono text-slate-400 hidden xs:block">
                 {isTheaterMode
@@ -1132,6 +1173,7 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
                 <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 px-1 touch-pan-x">
                   {deck.map((item, idx) => {
                     const isSelected = idx === currentIndex;
+                    const itemDownloaded = Boolean(item.cardDownloaded);
                     return (
                       <button
                         key={item.id}
@@ -1143,9 +1185,12 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
                             if ('vibrate' in navigator) navigator.vibrate(10);
                           } catch {}
                         }}
+                        title={itemDownloaded ? 'Card already downloaded' : undefined}
                         className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-mono text-xs transition-all shrink-0 cursor-pointer border ${
                           isSelected
                             ? 'bg-amber-500 text-slate-950 font-black border-amber-300 shadow-md scale-105'
+                            : itemDownloaded
+                            ? 'bg-emerald-950/35 text-slate-200 hover:text-white hover:bg-slate-800 border-emerald-500/40'
                             : 'bg-slate-900 text-slate-300 hover:text-white hover:bg-slate-800 border-slate-800'
                         }`}
                       >
@@ -1158,6 +1203,18 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
                         {item.weightLbs && (
                           <span className={`text-[10px] px-1 rounded ${isSelected ? 'bg-slate-950 text-amber-300' : 'bg-slate-800 text-slate-200'}`}>
                             {item.weightLbs}#
+                          </span>
+                        )}
+                        {itemDownloaded && (
+                          <span
+                            className={`inline-flex items-center justify-center w-4 h-4 rounded-full shrink-0 ${
+                              isSelected
+                                ? 'bg-slate-950 text-emerald-400'
+                                : 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/40'
+                            }`}
+                            aria-label="Downloaded"
+                          >
+                            <Check className="w-2.5 h-2.5 stroke-[3]" />
                           </span>
                         )}
                       </button>
@@ -1417,9 +1474,35 @@ export const TrophyCardModal: React.FC<TrophyCardModalProps> = ({
 
             {/* 4. Export & Carousel Pack Actions */}
             <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 space-y-2">
-              <span className="text-xs font-mono font-bold text-amber-400 uppercase tracking-wider block">
-                4. Social Media Sharing & Carousel Export
-              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-mono font-bold text-amber-400 uppercase tracking-wider">
+                  4. Social Media Sharing &amp; Carousel Export
+                </span>
+                <button
+                  type="button"
+                  id="toggle-card-downloaded-btn"
+                  onClick={handleManualDownloadToggle}
+                  title={
+                    isCardDownloaded
+                      ? `Downloaded${downloadedDateLabel ? ` on ${downloadedDateLabel}` : ''} — click to clear`
+                      : 'Click to mark this card as downloaded'
+                  }
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[10px] font-bold border transition cursor-pointer shrink-0 ${
+                    isCardDownloaded
+                      ? 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/40'
+                      : 'bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border-slate-700'
+                  }`}
+                >
+                  <Check className={`w-3 h-3 ${isCardDownloaded ? 'stroke-[3] text-emerald-300' : 'opacity-50'}`} />
+                  <span>
+                    {isCardDownloaded
+                      ? downloadedDateLabel
+                        ? `Downloaded · ${downloadedDateLabel}`
+                        : 'Downloaded'
+                      : 'Mark Done'}
+                  </span>
+                </button>
+              </div>
 
               {/* Primary Dedicated Share Button */}
               <button

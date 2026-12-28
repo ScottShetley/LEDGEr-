@@ -42,11 +42,12 @@ interface LaunchPinState {
 }
 
 const LAUNCH_PIN_STORAGE_KEY = 'bglb_barometer_launch_pin_v1';
+const LAUNCH_PIN_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 const PRESSURE_ZONES: PressureRangeInfo[] = [
   {
-    range: 'Rapidly Falling (Pre-Frontal)',
-    inHgRange: [29.6, 29.9],
+    range: 'Pre-Frontal Drop (Falling ≥ 0.05 inHg / 3h)',
+    inHgRange: [29.0, 30.8],
     status: 'Falling Fast',
     rating: 'Prime',
     badgeColor: 'text-emerald-300 bg-emerald-950/60 border-emerald-500/40',
@@ -58,7 +59,7 @@ const PRESSURE_ZONES: PressureRangeInfo[] = [
       'Fast drifts, large fresh cut bait chunks, active planer boards, and rattle floats.',
   },
   {
-    range: 'Low Pressure (< 29.70 inHg)',
+    range: 'Low / Overcast (< 29.70 inHg)',
     inHgRange: [29.0, 29.7],
     status: 'Low & Rainy',
     rating: 'Good',
@@ -71,9 +72,9 @@ const PRESSURE_ZONES: PressureRangeInfo[] = [
       'Suspended down-rods, slip-bobbers with live bait, drifting shallow flats.',
   },
   {
-    range: 'Normal & Steady (29.80 - 30.15 inHg)',
-    inHgRange: [29.8, 30.15],
-    status: 'Steady Baseline',
+    range: 'Catfish Sweet Spot (29.70 – 30.15 inHg)',
+    inHgRange: [29.7, 30.15],
+    status: 'Sweet Spot',
     rating: 'Good',
     badgeColor: 'text-emerald-300 bg-emerald-950/50 border-emerald-500/35',
     biteCondition:
@@ -83,9 +84,9 @@ const PRESSURE_ZONES: PressureRangeInfo[] = [
     tactic: 'Carolina slip-sinker, Santee Cooper rigs bumping current breaks.',
   },
   {
-    range: 'Rapidly Rising (> 30.15 inHg & Rising)',
-    inHgRange: [30.15, 30.6],
-    status: 'Rising Fast',
+    range: 'Post-Front / Heavy High (> 30.30 or Rising ≥ 30.15)',
+    inHgRange: [30.15, 30.8],
+    status: 'High Lockdown',
     rating: 'Tough',
     badgeColor: 'text-rose-300 bg-rose-950/60 border-rose-500/40',
     biteCondition:
@@ -96,13 +97,13 @@ const PRESSURE_ZONES: PressureRangeInfo[] = [
       'Downsize baits, dead-stick directly in the brush, punch baits right in front of their noses.',
   },
   {
-    range: 'Prolonged High (> 30.25 inHg)',
-    inHgRange: [30.25, 30.8],
-    status: 'High & Clear',
+    range: 'Elevated High (30.15 – 30.30 inHg, Steady)',
+    inHgRange: [30.15, 30.3],
+    status: 'Elevated High',
     rating: 'Fair',
     badgeColor: 'text-amber-300 bg-amber-950/60 border-amber-500/40',
     biteCondition:
-      'Fish slowly acclimate after 48-72 hours. Bites improve around dawn, dusk, and shaded banks.',
+      'Fish tighten to cover as pressure climbs, but acclimate after 48–72 hours. Bites peak at dawn, dusk, and shaded banks.',
     fishLocation:
       'Shaded river bends, deep scour holes under bridges, dense underwater timber.',
     tactic:
@@ -120,6 +121,10 @@ function loadSavedLaunchPin(): LaunchPinState | null {
       !Number.isNaN(parsed.pressureInHg) &&
       typeof parsed?.pinnedAt === 'number'
     ) {
+      if (Date.now() - parsed.pinnedAt > LAUNCH_PIN_MAX_AGE_MS) {
+        localStorage.removeItem(LAUNCH_PIN_STORAGE_KEY);
+        return null;
+      }
       return parsed;
     }
     return null;
@@ -162,6 +167,7 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
   const liveHpa =
     weather?.pressureHpa ?? Math.round(livePressure * 33.86389 * 10) / 10;
   const liveTrend = weather?.pressureTrend ?? 'steady';
+  const isOfflineEstimate = Boolean(weather?.isOfflineQueued);
 
   // Auto 3-hour-ago reference pressure from Open-Meteo (with graceful fallback for older cache)
   const auto3hRefInHg = useMemo(() => {
@@ -173,30 +179,37 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
     return livePressure;
   }, [weather?.pressure3hAgoInHg, livePressure, liveTrend]);
 
+  // Real 3-hour meteorological delta (never overwritten by the gold Launch Pin!)
+  const live3hDelta = useMemo(() => {
+    if (typeof weather?.pressureDelta3hInHg === 'number') {
+      return weather.pressureDelta3hInHg;
+    }
+    return Math.round((livePressure - auto3hRefInHg) * 100) / 100;
+  }, [weather?.pressureDelta3hInHg, livePressure, auto3hRefInHg]);
+
+  // Gold reference needle shows either the user's Launch Pin bookmark or the auto 3h-ago mark
   const displayRefInHg = launchPin ? launchPin.pressureInHg : auto3hRefInHg;
   const displayRefLabel = launchPin ? 'Launch Pin' : '3h Ago';
-  const displayDelta = livePressure - displayRefInHg;
-  const displayTrend: 'rising' | 'falling' | 'steady' = launchPin
-    ? displayDelta > 0.02
-      ? 'rising'
-      : displayDelta < -0.02
-      ? 'falling'
-      : 'steady'
-    : liveTrend;
+  const launchDelta = launchPin
+    ? Math.round((livePressure - launchPin.pressureInHg) * 100) / 100
+    : null;
 
+  // Catfish verdict & active zone ALWAYS track real 3-hour weather pressure & trend
   const verdict = useMemo(
-    () => getCatfishPressureVerdict(livePressure, displayTrend),
-    [livePressure, displayTrend]
+    () => getCatfishPressureVerdict(livePressure, liveTrend),
+    [livePressure, liveTrend]
   );
 
-  // Determine current active catfish zone
+  // Determine current active catfish zone (100% unified with getCatfishPressureVerdict)
   const activeZone = useMemo(() => {
-    if (displayTrend === 'falling') return PRESSURE_ZONES[0];
-    if (displayTrend === 'rising' && livePressure >= 30.1) return PRESSURE_ZONES[3];
-    if (livePressure < 29.75) return PRESSURE_ZONES[1];
-    if (livePressure > 30.2) return PRESSURE_ZONES[4];
+    if (liveTrend === 'falling') return PRESSURE_ZONES[0];
+    if ((liveTrend === 'rising' && livePressure >= 30.15) || livePressure > 30.3) {
+      return PRESSURE_ZONES[3];
+    }
+    if (livePressure < 29.7) return PRESSURE_ZONES[1];
+    if (livePressure > 30.15) return PRESSURE_ZONES[4];
     return PRESSURE_ZONES[2];
-  }, [livePressure, displayTrend]);
+  }, [livePressure, liveTrend]);
 
   const handlePinLaunchPressure = () => {
     const nextPin: LaunchPinState = {
@@ -224,10 +237,12 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
 
   if (!isOpen) return null;
 
-  const signedDeltaLabel =
-    Math.abs(displayDelta) < 0.005
-      ? '0.00 inHg'
-      : `${displayDelta > 0 ? '+' : ''}${displayDelta.toFixed(2)} inHg`;
+  const formatSignedDelta = (val: number) =>
+    Math.abs(val) < 0.005 ? '0.00 inHg' : `${val > 0 ? '+' : ''}${val.toFixed(2)} inHg`;
+
+  const signed3hDeltaLabel = formatSignedDelta(live3hDelta);
+  const signedLaunchDeltaLabel =
+    launchDelta !== null ? formatSignedDelta(launchDelta) : null;
 
   return (
     <div
@@ -252,7 +267,7 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
                 Fishing Barometer &amp; Pressure Guide
               </h2>
               <p className="text-xs text-slate-400 mt-0.5 truncate">
-                Dynamic catfish pressure dial · 3-hour trend tracking · Bite timing
+                Fixed catfish pressure zones · 3-hour trend tracking · Bite timing
               </p>
             </div>
           </div>
@@ -279,7 +294,7 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
                   pressureHpa={liveHpa}
                   referencePressureInHg={displayRefInHg}
                   referenceLabel={displayRefLabel}
-                  trend={displayTrend}
+                  trend={liveTrend}
                   onCenterKnobClick={handlePinLaunchPressure}
                   className="w-full max-w-[340px] sm:max-w-[380px]"
                 />
@@ -300,15 +315,20 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
                 {/* Primary Numeric Telemetry */}
                 <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-3">
                   <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
-                    <span className="font-mono uppercase tracking-wider text-slate-300 font-semibold">
-                      Live Station Barometer
+                    <span className="font-mono uppercase tracking-wider text-slate-300 font-semibold flex items-center gap-2">
+                      <span>Live Station Barometer</span>
+                      {isOfflineEstimate && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 normal-case">
+                          Offline Fallback
+                        </span>
+                      )}
                     </span>
                     <span className="font-mono text-slate-400">
-                      Dynamic Zones ·{' '}
+                      3h Trend ·{' '}
                       <strong className={verdict.trendTextClass}>
-                        {displayTrend === 'falling'
+                        {liveTrend === 'falling'
                           ? 'Falling'
-                          : displayTrend === 'rising'
+                          : liveTrend === 'rising'
                           ? 'Rising'
                           : 'Steady'}
                       </strong>
@@ -330,22 +350,22 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5 font-mono text-xs font-semibold">
-                      {displayTrend === 'rising' && (
+                      {liveTrend === 'rising' && (
                         <span className={`inline-flex items-center ${verdict.trendTextClass}`}>
                           <TrendingUp className="w-4 h-4 mr-1" />
-                          Rising ({signedDeltaLabel})
+                          Rising ({signed3hDeltaLabel} / 3h)
                         </span>
                       )}
-                      {displayTrend === 'falling' && (
+                      {liveTrend === 'falling' && (
                         <span className={`inline-flex items-center ${verdict.trendTextClass}`}>
                           <TrendingDown className="w-4 h-4 mr-1" />
-                          Falling ({signedDeltaLabel})
+                          Falling ({signed3hDeltaLabel} / 3h)
                         </span>
                       )}
-                      {displayTrend === 'steady' && (
+                      {liveTrend === 'steady' && (
                         <span className={`inline-flex items-center ${verdict.trendTextClass}`}>
                           <Minus className="w-4 h-4 mr-1" />
-                          Steady ({signedDeltaLabel})
+                          Steady ({signed3hDeltaLabel} / 3h)
                         </span>
                       )}
                     </div>
@@ -378,8 +398,19 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
                   </div>
 
                   <p className="text-xs text-slate-400 leading-relaxed">
-                    Just like turning the brass knob on a physical barometer, pin the gold hand when you launch to track pressure movement throughout your trip.
+                    Just like turning the brass knob on a physical barometer, pin the gold hand when you launch to benchmark pressure movement during your trip without altering the live 3-hour weather trend.
                   </p>
+
+                  {launchPin && signedLaunchDeltaLabel && (
+                    <div className="px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/25 flex items-center justify-between text-xs font-mono tabular-nums">
+                      <span className="text-amber-200">
+                        Launch: <strong>{launchPin.pressureInHg.toFixed(2)} inHg</strong>
+                      </span>
+                      <span className="text-slate-200">
+                        Since Launch: <strong>{signedLaunchDeltaLabel}</strong>
+                      </span>
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -449,7 +480,7 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
                 <div className="space-y-2.5 text-xs text-slate-300">
                   <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800">
                     <strong className="text-emerald-300 block mb-0.5">
-                      1. The 12-24 Hours Before a Cold Front (Dropping Barometer)
+                      1. Pre-Frontal Drop (Falling ≥ 0.05 inHg over 3 Hours)
                     </strong>
                     <span>
                       Atmospheric pressure plunges ahead of squall lines or rain. Fish feel this immediately through their swim bladders and feed voraciously knowing tough conditions will follow.
@@ -458,7 +489,7 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
 
                   <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800">
                     <strong className="text-emerald-300 block mb-0.5">
-                      2. Prolonged Steady Pressure (29.90 - 30.10 inHg for 3+ Days)
+                      2. Catfish Sweet Spot (Steady 29.70 – 30.15 inHg)
                     </strong>
                     <span>
                       Stable weather produces predictable patterns. Fish maintain regular feeding routes on current seams, channel ledges, and wing dams without abrupt environmental stress.
@@ -467,7 +498,7 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
 
                   <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800">
                     <strong className="text-emerald-300 block mb-0.5">
-                      3. Overcast &amp; Light Drizzle (Low Steady Pressure)
+                      3. Overcast &amp; Light Drizzle (Low Pressure &lt; 29.70 inHg)
                     </strong>
                     <span>
                       Cloud cover diffuses UV light. Trophy catfish leave deep daytime holes to roam shallow water without light sensitivity.
@@ -488,10 +519,10 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
                 <div className="space-y-2.5 text-xs text-slate-300">
                   <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800">
                     <strong className="text-rose-300 block mb-0.5">
-                      1. The First 24-48 Hours After a Cold Front (Rapidly Rising &gt; 30.20)
+                      1. Post-Cold Front Lockdown (Rising ≥ 30.15 or Heavy High &gt; 30.30)
                     </strong>
                     <span>
-                      Post-frontal &quot;bluebird skies&quot; with crisp north winds and extreme high pressure. Fish swim bladders expand, creating physical pressure against organs. Fish shut their mouths and lock to the bottom.
+                      Post-frontal &quot;bluebird skies&quot; with crisp north winds and heavy high pressure. Fish swim bladders expand, creating physical pressure against organs. Fish shut their mouths and lock to the bottom.
                     </span>
                   </div>
 

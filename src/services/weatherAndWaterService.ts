@@ -242,6 +242,7 @@ export interface WeatherDataResult {
   pressureInHg: number;
   pressureHpa: number;
   pressure3hAgoInHg?: number;
+  pressureDelta3hInHg?: number;
   pressureTrend: 'rising' | 'falling' | 'steady';
   windSpeedMph: number;
   windDirectionDeg: number;
@@ -416,7 +417,9 @@ export async function fetchOpenMeteo(
   }
 
   try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,surface_pressure,pressure_msl,wind_speed_10m,wind_direction_10m,cloud_cover,weather_code,precipitation&hourly=surface_pressure,pressure_msl&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=UTC`;
+    // past_days=1 guarantees the previous 24 UTC hours are always included so the 3-hour
+    // lookback never fails between 00:00–02:59 UTC (prime US evening fishing hours).
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&current=temperature_2m,relative_humidity_2m,surface_pressure,pressure_msl,wind_speed_10m,wind_direction_10m,cloud_cover,weather_code,precipitation&hourly=surface_pressure,pressure_msl&past_days=1&forecast_days=1&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=UTC`;
 
     const res = await fetchWithTimeout(url, 9000);
     if (!res.ok) throw new Error(`Open-Meteo HTTP error: ${res.status}`);
@@ -430,9 +433,12 @@ export async function fetchOpenMeteo(
     const pressureInHg = hpaToInHg(rawHpa);
     const pressureHpa = Math.round(rawHpa * 10) / 10;
 
-    // Determine 3-hour pressure trend & retain 3h-ago reading for the analog reference needle
+    // Determine 3-hour pressure trend from raw hPa (before 2-decimal rounding) to avoid float drift.
+    // Threshold is ±0.05 inHg over 3h (~1.7 hPa) to filter out normal 0.02–0.04 afternoon diurnal tides
+    // and trigger only on true pre-frontal drops or post-frontal rises that move catfish.
     let pressureTrend: 'rising' | 'falling' | 'steady' = 'steady';
     let pressure3hAgoInHg: number | undefined;
+    let pressureDelta3hInHg: number | undefined;
     const hourlyPressures = data.hourly?.pressure_msl || data.hourly?.surface_pressure;
     if (hourlyPressures && data.hourly?.time) {
       const currentTimeISO = current.time;
@@ -441,11 +447,13 @@ export async function fetchOpenMeteo(
       );
       if (hourIndex >= 3) {
         const pastPressureHpa = hourlyPressures[hourIndex - 3];
-        const pastPressureInHg = hpaToInHg(pastPressureHpa);
-        pressure3hAgoInHg = pastPressureInHg;
-        const diff = pressureInHg - pastPressureInHg;
-        if (diff > 0.02) pressureTrend = 'rising';
-        else if (diff < -0.02) pressureTrend = 'falling';
+        if (typeof pastPressureHpa === 'number' && !Number.isNaN(pastPressureHpa)) {
+          pressure3hAgoInHg = hpaToInHg(pastPressureHpa);
+          const rawDeltaInHg = (rawHpa - pastPressureHpa) * 0.0295299830714;
+          pressureDelta3hInHg = Math.round(rawDeltaInHg * 100) / 100;
+          if (pressureDelta3hInHg >= 0.05) pressureTrend = 'rising';
+          else if (pressureDelta3hInHg <= -0.05) pressureTrend = 'falling';
+        }
       }
     }
 
@@ -460,6 +468,7 @@ export async function fetchOpenMeteo(
       pressureInHg,
       pressureHpa,
       pressure3hAgoInHg,
+      pressureDelta3hInHg,
       pressureTrend,
       windSpeedMph: Math.round(current.wind_speed_10m ?? 5),
       windDirectionDeg: windDir,
@@ -1249,6 +1258,7 @@ export async function getLiveEnvironmentalSnapshot(
       snapshot.pressureInHg = w.pressureInHg;
       snapshot.pressureHpa = w.pressureHpa;
       snapshot.pressure3hAgoInHg = w.pressure3hAgoInHg;
+      snapshot.pressureDelta3hInHg = w.pressureDelta3hInHg;
       snapshot.pressureTrend = w.pressureTrend;
       snapshot.windSpeedMph = w.windSpeedMph;
       snapshot.windDirectionDeg = w.windDirectionDeg;
@@ -1266,6 +1276,7 @@ export async function getLiveEnvironmentalSnapshot(
       snapshot.pressureInHg = c.pressureInHg;
       snapshot.pressureHpa = c.pressureHpa;
       snapshot.pressure3hAgoInHg = c.pressure3hAgoInHg;
+      snapshot.pressureDelta3hInHg = c.pressureDelta3hInHg;
       snapshot.pressureTrend = c.pressureTrend;
       snapshot.windSpeedMph = c.windSpeedMph;
       snapshot.windDirectionDeg = c.windDirectionDeg;
@@ -1280,6 +1291,7 @@ export async function getLiveEnvironmentalSnapshot(
       snapshot.pressureInHg = 29.92;
       snapshot.pressureHpa = 1013.2;
       snapshot.pressure3hAgoInHg = 29.92;
+      snapshot.pressureDelta3hInHg = 0;
       snapshot.pressureTrend = 'steady';
       snapshot.airTempF = 74;
       snapshot.windSpeedMph = 7;

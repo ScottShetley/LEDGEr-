@@ -1380,6 +1380,12 @@ export default function App() {
               photoBlob
             )
           }
+          onToggleCardDownloaded={(id, downloaded) =>
+            handleUpdateCatch(id, {
+              cardDownloaded: downloaded,
+              cardDownloadedAt: downloaded ? new Date().toISOString() : null,
+            })
+          }
         />
       )}
 

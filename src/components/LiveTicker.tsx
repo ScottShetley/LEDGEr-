@@ -44,13 +44,24 @@ interface LiveTickerProps {
 }
 
 const LAUNCH_PIN_STORAGE_KEY = 'bglb_barometer_launch_pin_v1';
+const LAUNCH_PIN_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 function readLaunchPinPressure(): number | null {
   try {
     const raw = localStorage.getItem(LAUNCH_PIN_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (typeof parsed?.pressureInHg === 'number' && !Number.isNaN(parsed.pressureInHg)) {
+    if (
+      typeof parsed?.pressureInHg === 'number' &&
+      !Number.isNaN(parsed.pressureInHg)
+    ) {
+      if (
+        typeof parsed?.pinnedAt === 'number' &&
+        Date.now() - parsed.pinnedAt > LAUNCH_PIN_MAX_AGE_MS
+      ) {
+        localStorage.removeItem(LAUNCH_PIN_STORAGE_KEY);
+        return null;
+      }
       return parsed.pressureInHg;
     }
     return null;
@@ -225,15 +236,8 @@ export const LiveTicker: React.FC<LiveTickerProps> = ({
     return pressure;
   }, [launchPinInHg, weather?.pressure3hAgoInHg, pressure, rawTrend]);
 
-  const activeTrend: 'rising' | 'falling' | 'steady' = useMemo(() => {
-    if (launchPinInHg !== null) {
-      const delta = pressure - launchPinInHg;
-      if (delta > 0.02) return 'rising';
-      if (delta < -0.02) return 'falling';
-      return 'steady';
-    }
-    return rawTrend;
-  }, [launchPinInHg, pressure, rawTrend]);
+  // Live 3-hour meteorological trend (never overwritten by the gold Launch Pin bookmark)
+  const activeTrend: 'rising' | 'falling' | 'steady' = rawTrend;
 
   const pressureVerdict = useMemo(
     () => getCatfishPressureVerdict(pressure, activeTrend),

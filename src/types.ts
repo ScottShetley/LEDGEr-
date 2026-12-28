@@ -124,6 +124,7 @@ export interface EnvironmentalSnapshot {
   pressureInHg?: number;
   pressureHpa?: number;
   pressure3hAgoInHg?: number;
+  pressureDelta3hInHg?: number;
   pressureTrend?: 'rising' | 'falling' | 'steady';
   windSpeedMph?: number;
   windDirectionDeg?: number;
@@ -187,6 +188,8 @@ export interface CatchLog {
   photoSizeBytes?: number;
   environmentalSnapshot: EnvironmentalSnapshot;
   title?: string;
+  cardDownloaded?: boolean;
+  cardDownloadedAt?: string | null;
 }
 
 export type SyncState = 'synced' | 'offline_pending' | 'syncing' | 'error';

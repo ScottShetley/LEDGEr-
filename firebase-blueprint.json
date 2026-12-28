@@ -45,6 +45,8 @@
         "photoSizeBytes": { "type": "number" },
         "environmentalSnapshot": { "type": "object" },
         "title": { "type": "string", "maxLength": 200 },
+        "cardDownloaded": { "type": "boolean" },
+        "cardDownloadedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
         "isSynced": { "type": "boolean" },
         "syncedAt": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }

@@ -80,6 +80,7 @@ service cloud.firestore {
           'current', 'bottomStructure', 'waterClarity', 'weightLbs',
           'lengthInches', 'notes', 'photoUrl', 'photoBlobId', 'photoFit',
           'photoPosition', 'photoRotation', 'photoSizeBytes', 'title',
+          'cardDownloaded', 'cardDownloadedAt',
           'environmentalSnapshot', 'isSynced', 'syncedAt', 'updatedAt'
         ])
         && data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128
@@ -107,6 +108,8 @@ service cloud.firestore {
         && (!('bottomStructure' in data) || data.bottomStructure == null || (data.bottomStructure is string && data.bottomStructure.size() <= 100))
         && (!('waterClarity' in data) || data.waterClarity == null || (data.waterClarity is string && data.waterClarity.size() <= 100))
         && (!('title' in data) || data.title == null || (data.title is string && data.title.size() <= 200))
+        && (!('cardDownloaded' in data) || data.cardDownloaded == null || data.cardDownloaded is bool)
+        && (!('cardDownloadedAt' in data) || data.cardDownloadedAt == null || (data.cardDownloadedAt is string && data.cardDownloadedAt.size() <= 64))
         && (!('accuracyMeters' in data) || data.accuracyMeters == null || ((data.accuracyMeters is int || data.accuracyMeters is float) && data.accuracyMeters >= 0 && data.accuracyMeters <= 50000))
         && (!('environmentalSnapshot' in data) || data.environmentalSnapshot == null || data.environmentalSnapshot is map)
         && (!('isSynced' in data) || data.isSynced == null || data.isSynced is bool)
@@ -297,6 +300,7 @@ service cloud.firestore {
             'current', 'bottomStructure', 'waterClarity', 'weightLbs',
             'lengthInches', 'notes', 'photoUrl', 'photoBlobId', 'photoFit',
             'photoPosition', 'photoRotation', 'photoSizeBytes', 'title',
+            'cardDownloaded', 'cardDownloadedAt',
             'environmentalSnapshot', 'isSynced', 'syncedAt', 'updatedAt'
           ]);
         allow delete: if isOwner(userId) && isValidId(catchId);

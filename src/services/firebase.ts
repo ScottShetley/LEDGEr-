@@ -647,6 +647,15 @@ export async function uploadCatchToFirestore(userId: string, catchLog: CatchLog)
     photoPosition: (catchLog.photoPosition || 'center').slice(0, 20),
     photoRotation: safeRotation,
     title: (catchLog.title || '').slice(0, 200),
+    ...(catchLog.cardDownloaded !== undefined
+      ? {
+          cardDownloaded: Boolean(catchLog.cardDownloaded),
+          cardDownloadedAt:
+            catchLog.cardDownloaded && typeof catchLog.cardDownloadedAt === 'string'
+              ? catchLog.cardDownloadedAt.slice(0, 64)
+              : null,
+        }
+      : {}),
     environmentalSnapshot: cleanEnvSnapshot,
     updatedAt:
       typeof catchLog.updatedAt === 'string' && catchLog.updatedAt.trim()

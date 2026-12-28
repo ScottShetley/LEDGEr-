@@ -32,11 +32,11 @@ export function pressureToAngleDeg(inHg: number): number {
 }
 
 /**
- * Evaluates the TRAC-style general fishing condition zone from barometric pressure.
+ * Evaluates the general catfish pressure zone rating from fixed barometric pressure bands.
  */
 export function getDialConditionRating(inHg: number): DialConditionRating {
-  if (inHg >= 29.78 && inHg <= 30.42) return 'GREAT';
-  if ((inHg >= 29.67 && inHg < 29.78) || (inHg > 30.42 && inHg <= 30.92)) return 'GOOD';
+  if (inHg >= 29.7 && inHg <= 30.15) return 'GREAT';
+  if (inHg < 29.7 || (inHg > 30.15 && inHg <= 30.3)) return 'GOOD';
   return 'POOR';
 }
 
@@ -54,11 +54,11 @@ export interface CatfishPressureVerdict {
   trendTextClass: string;
 }
 
-export type DynamicZoneTone = 'prime' | 'good-low' | 'good-steady' | 'fair' | 'tough';
+export type FixedZoneTone = 'good-low' | 'good-steady' | 'fair' | 'tough';
 
-export interface DynamicDialArcSegment {
+export interface FixedDialArcSegment {
   id: string;
-  tone: DynamicZoneTone;
+  tone: FixedZoneTone;
   startDeg: number;
   endDeg: number;
   fillHex: string;
@@ -67,127 +67,69 @@ export interface DynamicDialArcSegment {
 }
 
 /**
- * Dynamic catfish pressure arc zones driven by the active barometric trend.
- * Guarantees the live red needle ALWAYS points into a colored zone matching
- * getCatfishPressureVerdict(inHg, trend) across the tactical map pod, mini dial,
- * and full Pressure Guide dial:
- * - Falling: full sweep shifts to PRIME emerald (pre-front feeding frenzy)
- * - Rising: < 29.75 sky (Good/Low), 29.75–30.10 green (Good), >= 30.10 rose (Tough lockdown)
- * - Steady: < 29.75 sky (Good/Low), 29.75–30.20 green (Good), > 30.20 amber (Fair high)
+ * Fixed catfish barometric pressure zones permanently anchored to the dial scale
+ * (just like a real marine barometer — the dial never shifts colors or turns all-green):
+ * - < 29.70 inHg: Sky Blue (Low / Overcast — roaming catfish)
+ * - 29.70–30.15 inHg: Emerald Green (Catfish Sweet Spot — ideal feeding range)
+ * - 30.15–30.30 inHg: Amber (Elevated High — tighter to structure, dawn/dusk)
+ * - > 30.30 inHg: Rose/Red (Heavy High / Lockdown — post-front deep cover)
  */
-export function getDynamicCatfishArcZones(
-  trend: 'rising' | 'falling' | 'steady',
+export function getFixedCatfishArcZones(
   minDeg: number,
   maxDeg: number
-): DynamicDialArcSegment[] {
-  const deg2975 = pressureToAngleDeg(29.75); // -23.75°
-  const deg3010 = pressureToAngleDeg(30.1);  // +9.5°
-  const deg3020 = pressureToAngleDeg(30.2);  // +19.0°
+): FixedDialArcSegment[] {
+  const deg2970 = pressureToAngleDeg(29.7);  // -28.5°
+  const deg3015 = pressureToAngleDeg(30.15); // +14.25°
+  const deg3030 = pressureToAngleDeg(30.3);  // +28.5°
 
-  if (trend === 'falling') {
-    return [
-      {
-        id: 'falling-prime-low',
-        tone: 'prime',
-        startDeg: minDeg,
-        endDeg: deg2975,
-        fillHex: '#10b981',
-        fillOpacity: 0.9,
-        gradientId: 'url(#baro-zone-prime-wing)',
-      },
-      {
-        id: 'falling-prime-core',
-        tone: 'prime',
-        startDeg: deg2975,
-        endDeg: deg3020,
-        fillHex: '#34d399',
-        fillOpacity: 0.98,
-        gradientId: 'url(#baro-zone-prime)',
-      },
-      {
-        id: 'falling-prime-high',
-        tone: 'prime',
-        startDeg: deg3020,
-        endDeg: maxDeg,
-        fillHex: '#10b981',
-        fillOpacity: 0.9,
-        gradientId: 'url(#baro-zone-prime-wing)',
-      },
-    ];
-  }
-
-  if (trend === 'rising') {
-    return [
-      {
-        id: 'rising-low-good',
-        tone: 'good-low',
-        startDeg: minDeg,
-        endDeg: deg2975,
-        fillHex: '#38bdf8',
-        fillOpacity: 0.92,
-        gradientId: 'url(#baro-zone-good-low)',
-      },
-      {
-        id: 'rising-mid-good',
-        tone: 'good-steady',
-        startDeg: deg2975,
-        endDeg: deg3010,
-        fillHex: '#10b981',
-        fillOpacity: 0.96,
-        gradientId: 'url(#baro-zone-good-steady)',
-      },
-      {
-        id: 'rising-high-tough',
-        tone: 'tough',
-        startDeg: deg3010,
-        endDeg: maxDeg,
-        fillHex: '#f43f5e',
-        fillOpacity: 0.94,
-        gradientId: 'url(#baro-zone-tough)',
-      },
-    ];
-  }
-
-  // Steady
   return [
     {
-      id: 'steady-low-good',
+      id: 'fixed-low-overcast',
       tone: 'good-low',
       startDeg: minDeg,
-      endDeg: deg2975,
+      endDeg: deg2970,
       fillHex: '#38bdf8',
       fillOpacity: 0.92,
       gradientId: 'url(#baro-zone-good-low)',
     },
     {
-      id: 'steady-mid-good',
+      id: 'fixed-catfish-sweet-spot',
       tone: 'good-steady',
-      startDeg: deg2975,
-      endDeg: deg3020,
+      startDeg: deg2970,
+      endDeg: deg3015,
       fillHex: '#10b981',
       fillOpacity: 0.96,
       gradientId: 'url(#baro-zone-good-steady)',
     },
     {
-      id: 'steady-high-fair',
+      id: 'fixed-elevated-high',
       tone: 'fair',
-      startDeg: deg3020,
-      endDeg: maxDeg,
+      startDeg: deg3015,
+      endDeg: deg3030,
       fillHex: '#f59e0b',
       fillOpacity: 0.94,
       gradientId: 'url(#baro-zone-fair)',
+    },
+    {
+      id: 'fixed-heavy-high-lockdown',
+      tone: 'tough',
+      startDeg: deg3030,
+      endDeg: maxDeg,
+      fillHex: '#f43f5e',
+      fillOpacity: 0.94,
+      gradientId: 'url(#baro-zone-tough)',
     },
   ];
 }
 
 /**
  * Single source of truth for catfish barometric bite quality.
- * Matches PressureGuideModal zones so the mini dial, ticker badge, and full guide always agree:
- * - Falling (pre-frontal) -> PRIME (feeding frenzy)
- * - Rising & >= 30.10 -> TOUGH (post-front bluebird lockdown)
- * - Low (< 29.75) -> GOOD (overcast roaming bite)
- * - Prolonged High (> 30.20) -> FAIR (slowly acclimating)
- * - Steady / Normal (29.75 - 30.20) -> GOOD (reliable baseline)
+ * Matches PressureGuideModal zones identically with zero gaps or overlaps:
+ * - Falling (3h drop >= 0.05 inHg) -> PRIME (pre-frontal feeding frenzy)
+ * - Rising & >= 30.15 OR > 30.30 -> TOUGH (post-front bluebird / heavy high lockdown)
+ * - Low (< 29.70) -> GOOD (overcast roaming bite)
+ * - Elevated High (30.15 - 30.30, steady) -> FAIR (tight to cover, dawn/dusk)
+ * - Catfish Sweet Spot (29.70 - 30.15) -> GOOD (reliable baseline bite)
  */
 export function getCatfishPressureVerdict(
   inHg: number,
@@ -197,7 +139,7 @@ export function getCatfishPressureVerdict(
     return {
       level: 'PRIME',
       badgeText: '🔥 PRIME',
-      shortReason: 'Falling pressure · Pre-front frenzy',
+      shortReason: 'Falling ≥0.05 · Pre-front frenzy',
       summary: 'Pre-frontal drop — peak catfish feeding frenzy',
       accentHex: '#34d399',
       glowRgba: 'rgba(16, 185, 129, 0.45)',
@@ -206,11 +148,11 @@ export function getCatfishPressureVerdict(
       trendTextClass: 'text-emerald-400',
     };
   }
-  if (trend === 'rising' && inHg >= 30.1) {
+  if (trend === 'rising' && inHg >= 30.15) {
     return {
       level: 'TOUGH',
       badgeText: 'TOUGH',
-      shortReason: 'Rising ≥ 30.10 · Post-front lockdown',
+      shortReason: 'Rising ≥ 30.15 · Post-front lockdown',
       summary: 'Rising high pressure — post-front bluebird lockdown',
       accentHex: '#fb7185',
       glowRgba: 'rgba(244, 63, 94, 0.42)',
@@ -219,11 +161,24 @@ export function getCatfishPressureVerdict(
       trendTextClass: 'text-rose-400',
     };
   }
-  if (inHg < 29.75) {
+  if (inHg > 30.3) {
+    return {
+      level: 'TOUGH',
+      badgeText: 'TOUGH',
+      shortReason: 'Heavy high > 30.30 · Deep cover lockdown',
+      summary: 'Heavy high pressure — catfish locked tight to deep cover',
+      accentHex: '#fb7185',
+      glowRgba: 'rgba(244, 63, 94, 0.42)',
+      badgeClass: 'bg-rose-500/90 text-white font-black',
+      podTintClass: 'bg-rose-950/35 hover:bg-rose-900/45',
+      trendTextClass: 'text-rose-400',
+    };
+  }
+  if (inHg < 29.7) {
     return {
       level: 'GOOD',
       badgeText: 'GOOD',
-      shortReason: 'Low < 29.75 · Overcast roaming bite',
+      shortReason: 'Low < 29.70 · Overcast roaming bite',
       summary: 'Low overcast pressure — roaming catfish bite',
       accentHex: '#38bdf8',
       glowRgba: 'rgba(56, 189, 248, 0.38)',
@@ -232,12 +187,12 @@ export function getCatfishPressureVerdict(
       trendTextClass: 'text-sky-300',
     };
   }
-  if (inHg > 30.2) {
+  if (inHg > 30.15) {
     return {
       level: 'FAIR',
       badgeText: 'FAIR',
-      shortReason: 'High > 30.20 · Deep cover & dawn/dusk',
-      summary: 'Prolonged high pressure — focus on deep cover & dawn/dusk',
+      shortReason: 'High 30.15–30.30 · Shade & dawn/dusk',
+      summary: 'Elevated high pressure — focus on deep cover, shade & dawn/dusk',
       accentHex: '#fbbf24',
       glowRgba: 'rgba(245, 158, 11, 0.38)',
       badgeClass: 'bg-amber-400/90 text-slate-950 font-black',
@@ -248,8 +203,8 @@ export function getCatfishPressureVerdict(
   return {
     level: 'GOOD',
     badgeText: 'GOOD',
-    shortReason: 'Steady 29.75–30.20 · Reliable bite',
-    summary: 'Steady baseline pressure — reliable ledge & channel bite',
+    shortReason: 'Sweet spot 29.70–30.15 · Reliable bite',
+    summary: 'Catfish sweet spot pressure — reliable ledge & channel bite',
     accentHex: '#4ade80',
     glowRgba: 'rgba(74, 222, 128, 0.32)',
     badgeClass: 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/45 font-bold',
@@ -352,13 +307,13 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
   const verdict = getCatfishPressureVerdict(pressureInHg, trend);
   const deltaInHg = pressureInHg - referencePressureInHg;
 
-  // Dynamic catfish arc wedges driven by current trend (needle ALWAYS lands in its matching verdict color)
-  const dynamicZonePaths = useMemo(() => {
-    return getDynamicCatfishArcZones(trend, -104, 104).map((seg) => ({
+  // Fixed catfish pressure arc wedges anchored permanently to inHg bands
+  const fixedZonePaths = useMemo(() => {
+    return getFixedCatfishArcZones(-104, 104).map((seg) => ({
       ...seg,
       path: createAnnularSectorPath(CX, CY, 110, 178, seg.startDeg, seg.endDeg),
     }));
-  }, [trend]);
+  }, []);
 
   // Precompute static dial geometry once
   const dialGeometry = useMemo(() => {
@@ -531,15 +486,7 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
             <stop offset="100%" stopColor="#040507" />
           </radialGradient>
 
-          {/* Dynamic Catfish Condition Zone Gradients (matching tactical map gauge palette) */}
-          <radialGradient id="baro-zone-prime" cx="50%" cy="45%" r="58%">
-            <stop offset="0%" stopColor="#6ee7b7" />
-            <stop offset="100%" stopColor="#10b981" />
-          </radialGradient>
-          <radialGradient id="baro-zone-prime-wing" cx="50%" cy="45%" r="58%">
-            <stop offset="0%" stopColor="#34d399" />
-            <stop offset="100%" stopColor="#059669" />
-          </radialGradient>
+          {/* Fixed Catfish Condition Zone Gradients */}
           <radialGradient id="baro-zone-good-steady" cx="50%" cy="45%" r="58%">
             <stop offset="0%" stopColor="#4ade80" />
             <stop offset="100%" stopColor="#16a34a" />
@@ -638,9 +585,9 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
         {/* 2. Deep Black Dial Faceplate */}
         <circle cx={CX} cy={CY} r={189} fill="url(#baro-dial-bg)" />
 
-        {/* 3. Dynamic Catfish Condition Arc Wedges (shift automatically with trend) */}
+        {/* 3. Fixed Catfish Condition Arc Wedges (anchored to inHg pressure bands) */}
         <g stroke="#080c12" strokeWidth="2.2" strokeLinejoin="round">
-          {dynamicZonePaths.map((seg) => (
+          {fixedZonePaths.map((seg) => (
             <path key={seg.id} d={seg.path} fill={seg.gradientId} />
           ))}
         </g>
@@ -786,7 +733,7 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
 
         {/* 8. Compact Catfish Zone Key (2x2 high-contrast chips; active rule illuminated) */}
         <g fontFamily="ui-sans-serif, system-ui, -apple-system, sans-serif">
-          {/* PRIME · Falling */}
+          {/* PRIME · Drop >= 0.05 */}
           <rect
             x="132"
             y="350"
@@ -799,17 +746,17 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
           />
           <circle cx="143" cy="359.5" r="3.6" fill="#34d399" />
           <text
-            x="152"
+            x="151"
             y="360"
             dominantBaseline="central"
             fill={verdict.level === 'PRIME' ? '#ffffff' : '#94a3b8'}
-            fontSize="8.8"
+            fontSize="8.4"
             fontWeight={verdict.level === 'PRIME' ? 800 : 600}
           >
-            PRIME · Falling
+            PRIME · Drop ≥.05
           </text>
 
-          {/* GOOD · Steady/Low */}
+          {/* GOOD · Sweet / Low */}
           <rect
             x="254"
             y="350"
@@ -833,17 +780,17 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
             fill={verdict.level === 'GOOD' ? verdict.accentHex : '#4ade80'}
           />
           <text
-            x="274"
+            x="273"
             y="360"
             dominantBaseline="central"
             fill={verdict.level === 'GOOD' ? '#ffffff' : '#94a3b8'}
-            fontSize="8.8"
+            fontSize="8.4"
             fontWeight={verdict.level === 'GOOD' ? 800 : 600}
           >
-            GOOD · Steady/Low
+            GOOD · Sweet/Low
           </text>
 
-          {/* FAIR · High >30.2 */}
+          {/* FAIR · High 30.15–30.30 */}
           <rect
             x="132"
             y="373"
@@ -856,17 +803,17 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
           />
           <circle cx="143" cy="382.5" r="3.6" fill="#fbbf24" />
           <text
-            x="152"
+            x="151"
             y="383"
             dominantBaseline="central"
             fill={verdict.level === 'FAIR' ? '#ffffff' : '#94a3b8'}
-            fontSize="8.8"
+            fontSize="8.4"
             fontWeight={verdict.level === 'FAIR' ? 800 : 600}
           >
-            FAIR · High &gt;30.2
+            FAIR · 30.15–30.30
           </text>
 
-          {/* TOUGH · Rising ≥30.1 */}
+          {/* TOUGH · >30.30 or Rising >=30.15 */}
           <rect
             x="254"
             y="373"
@@ -879,14 +826,14 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
           />
           <circle cx="265" cy="382.5" r="3.6" fill="#fb7185" />
           <text
-            x="274"
+            x="273"
             y="383"
             dominantBaseline="central"
             fill={verdict.level === 'TOUGH' ? '#ffffff' : '#94a3b8'}
-            fontSize="8.8"
+            fontSize="8.4"
             fontWeight={verdict.level === 'TOUGH' ? 800 : 600}
           >
-            TOUGH · Rise ≥30.1
+            TOUGH · &gt;30.3 / ↑
           </text>
         </g>
 
@@ -1061,12 +1008,12 @@ export const MiniBarometerDial: React.FC<MiniBarometerDialProps> = ({
   const goldAngle = pressureToAngleDeg(referencePressureInHg);
   const verdict = getCatfishPressureVerdict(pressureInHg, trend);
 
-  const miniDynamicZones = useMemo(() => {
-    return getDynamicCatfishArcZones(trend, -108, 108).map((seg) => ({
+  const miniFixedZones = useMemo(() => {
+    return getFixedCatfishArcZones(-108, 108).map((seg) => ({
       ...seg,
       path: createAnnularSectorPath(CX, CY, 118, 178, seg.startDeg, seg.endDeg),
     }));
-  }, [trend]);
+  }, []);
 
   const miniGeometry = useMemo(() => {
     const bezelPath = createBezelLugsPath(CX, CY);
@@ -1140,9 +1087,9 @@ export const MiniBarometerDial: React.FC<MiniBarometerDialProps> = ({
         {/* Deep Dark Dial Face */}
         <circle cx={CX} cy={CY} r={192} fill="url(#mini-baro-face)" />
 
-        {/* Dynamic Catfish Condition Arc (matches needle verdict) */}
+        {/* Fixed Catfish Condition Arc (anchored permanently to inHg bands) */}
         <g stroke="#080c12" strokeWidth="5" strokeLinejoin="round">
-          {miniDynamicZones.map((seg) => (
+          {miniFixedZones.map((seg) => (
             <path
               key={seg.id}
               d={seg.path}
@@ -1381,13 +1328,13 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
     };
   }, []);
 
-  // Dynamic inner barometer arc zones driven by trend (needle always points into matching verdict color)
-  const dynamicBaroZones = useMemo(() => {
-    return getDynamicCatfishArcZones(trend, -108, 108).map((seg) => ({
+  // Fixed inner catfish barometer arc zones (never repaint whole dial when falling)
+  const fixedBaroZones = useMemo(() => {
+    return getFixedCatfishArcZones(-108, 108).map((seg) => ({
       ...seg,
       path: createAnnularSectorPath(BCX, BCY, 120, 178, seg.startDeg, seg.endDeg),
     }));
-  }, [trend]);
+  }, []);
 
   const isFilterHighlighted = activeFiltersCount > 0 || filterOpen;
   const isOfflineCyan = !isBanking && (offlineReady || offlineOpen);
@@ -2060,9 +2007,9 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
           {/* Deep Dark Dial Face */}
           <circle cx={BCX} cy={BCY} r={192} fill="url(#cmd-dial-face)" />
 
-          {/* Dynamic Catfish Condition Arc (shifts with trend so needle & verdict always match) */}
+          {/* Fixed Catfish Condition Arc (anchored permanently to inHg bands) */}
           <g stroke="#080c12" strokeWidth="5" strokeLinejoin="round">
-            {dynamicBaroZones.map((seg) => (
+            {fixedBaroZones.map((seg) => (
               <path
                 key={seg.id}
                 d={seg.path}
