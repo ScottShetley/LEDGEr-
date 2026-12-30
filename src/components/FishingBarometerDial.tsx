@@ -40,7 +40,7 @@ export function getDialConditionRating(inHg: number): DialConditionRating {
   return 'POOR';
 }
 
-export type CatfishBiteVerdictLevel = 'PRIME' | 'GOOD' | 'FAIR' | 'TOUGH';
+export type CatfishBiteVerdictLevel = 'LOW' | 'IDEAL' | 'HIGH' | 'TOUGH';
 
 export interface CatfishPressureVerdict {
   level: CatfishBiteVerdictLevel;
@@ -51,6 +51,8 @@ export interface CatfishPressureVerdict {
   glowRgba: string;
   badgeClass: string;
   podTintClass: string;
+  trendLabel: 'Falling' | 'Rising' | 'Steady';
+  trendArrowHex: string;
   trendTextClass: string;
 }
 
@@ -123,93 +125,89 @@ export function getFixedCatfishArcZones(
 }
 
 /**
- * Single source of truth for catfish barometric bite quality.
- * Matches PressureGuideModal zones identically with zero gaps or overlaps:
- * - Falling (3h drop >= 0.05 inHg) -> PRIME (pre-frontal feeding frenzy)
- * - Rising & >= 30.15 OR > 30.30 -> TOUGH (post-front bluebird / heavy high lockdown)
- * - Low (< 29.70) -> GOOD (overcast roaming bite)
- * - Elevated High (30.15 - 30.30, steady) -> FAIR (tight to cover, dawn/dusk)
- * - Catfish Sweet Spot (29.70 - 30.15) -> GOOD (reliable baseline bite)
+ * Single source of truth for catfish barometric pressure zones + separate 3h trend indicator.
+ * Current pressure ALWAYS determines the headline zone so the dial label matches the needle's
+ * fixed color band with zero contradiction:
+ * - < 29.70 inHg       -> LOW   (Blue: Low / Overcast roaming bite)
+ * - 29.70 - 30.15 inHg -> IDEAL (Green: Catfish Sweet Spot)
+ * - 30.15 - 30.30 inHg -> HIGH  (Yellow/Amber: Elevated High, tighter to cover)
+ * - > 30.30 inHg       -> TOUGH (Red/Rose: Heavy High / Lockdown)
+ *
+ * Rising / Falling / Steady is always reported independently via trendLabel, trendArrowHex,
+ * and trendTextClass.
  */
 export function getCatfishPressureVerdict(
   inHg: number,
   trend: 'rising' | 'falling' | 'steady'
 ): CatfishPressureVerdict {
-  if (trend === 'falling') {
-    return {
-      level: 'PRIME',
-      badgeText: '🔥 PRIME',
-      shortReason: 'Falling ≥0.05 · Pre-front frenzy',
-      summary: 'Pre-frontal drop — peak catfish feeding frenzy',
-      accentHex: '#34d399',
-      glowRgba: 'rgba(16, 185, 129, 0.45)',
-      badgeClass: 'bg-emerald-400 text-slate-950 font-black shadow-[0_0_10px_rgba(16,185,129,0.5)]',
-      podTintClass: 'bg-emerald-950/35 hover:bg-emerald-900/50',
-      trendTextClass: 'text-emerald-400',
-    };
-  }
-  if (trend === 'rising' && inHg >= 30.15) {
-    return {
-      level: 'TOUGH',
-      badgeText: 'TOUGH',
-      shortReason: 'Rising ≥ 30.15 · Post-front lockdown',
-      summary: 'Rising high pressure — post-front bluebird lockdown',
-      accentHex: '#fb7185',
-      glowRgba: 'rgba(244, 63, 94, 0.42)',
-      badgeClass: 'bg-rose-500/90 text-white font-black',
-      podTintClass: 'bg-rose-950/35 hover:bg-rose-900/45',
-      trendTextClass: 'text-rose-400',
-    };
-  }
-  if (inHg > 30.3) {
-    return {
-      level: 'TOUGH',
-      badgeText: 'TOUGH',
-      shortReason: 'Heavy high > 30.30 · Deep cover lockdown',
-      summary: 'Heavy high pressure — catfish locked tight to deep cover',
-      accentHex: '#fb7185',
-      glowRgba: 'rgba(244, 63, 94, 0.42)',
-      badgeClass: 'bg-rose-500/90 text-white font-black',
-      podTintClass: 'bg-rose-950/35 hover:bg-rose-900/45',
-      trendTextClass: 'text-rose-400',
-    };
-  }
+  const trendLabel: 'Falling' | 'Rising' | 'Steady' =
+    trend === 'falling' ? 'Falling' : trend === 'rising' ? 'Rising' : 'Steady';
+  const trendArrowHex =
+    trend === 'falling' ? '#34d399' : trend === 'rising' ? '#fb7185' : '#94a3b8';
+  const trendTextClass =
+    trend === 'falling'
+      ? 'text-emerald-400'
+      : trend === 'rising'
+      ? 'text-rose-400'
+      : 'text-slate-300';
+
   if (inHg < 29.7) {
     return {
-      level: 'GOOD',
-      badgeText: 'GOOD',
-      shortReason: 'Low < 29.70 · Overcast roaming bite',
-      summary: 'Low overcast pressure — roaming catfish bite',
+      level: 'LOW',
+      badgeText: 'LOW',
+      shortReason: `Low < 29.70 · ${trendLabel}`,
+      summary: `Low pressure (< 29.70 inHg), ${trendLabel.toLowerCase()} — overcast roaming catfish bite`,
       accentHex: '#38bdf8',
       glowRgba: 'rgba(56, 189, 248, 0.38)',
       badgeClass: 'bg-sky-400/90 text-slate-950 font-black',
       podTintClass: 'bg-sky-950/30 hover:bg-sky-900/45',
-      trendTextClass: 'text-sky-300',
+      trendLabel,
+      trendArrowHex,
+      trendTextClass,
     };
   }
-  if (inHg > 30.15) {
+  if (inHg <= 30.15) {
     return {
-      level: 'FAIR',
-      badgeText: 'FAIR',
-      shortReason: 'High 30.15–30.30 · Shade & dawn/dusk',
-      summary: 'Elevated high pressure — focus on deep cover, shade & dawn/dusk',
+      level: 'IDEAL',
+      badgeText: 'IDEAL',
+      shortReason: `Sweet Spot 29.70–30.15 · ${trendLabel}`,
+      summary: `Ideal catfish sweet spot (29.70–30.15 inHg), ${trendLabel.toLowerCase()} — reliable feeding`,
+      accentHex: '#4ade80',
+      glowRgba: 'rgba(74, 222, 128, 0.36)',
+      badgeClass: 'bg-emerald-400/90 text-slate-950 font-black',
+      podTintClass: 'bg-emerald-950/30 hover:bg-emerald-900/45',
+      trendLabel,
+      trendArrowHex,
+      trendTextClass,
+    };
+  }
+  if (inHg <= 30.3) {
+    return {
+      level: 'HIGH',
+      badgeText: 'HIGH',
+      shortReason: `Elevated High 30.15–30.30 · ${trendLabel}`,
+      summary: `Elevated high pressure (30.15–30.30 inHg), ${trendLabel.toLowerCase()} — focus on deep cover & dawn/dusk`,
       accentHex: '#fbbf24',
       glowRgba: 'rgba(245, 158, 11, 0.38)',
       badgeClass: 'bg-amber-400/90 text-slate-950 font-black',
       podTintClass: 'bg-amber-950/30 hover:bg-amber-900/45',
-      trendTextClass: 'text-amber-300',
+      trendLabel,
+      trendArrowHex,
+      trendTextClass,
     };
   }
   return {
-    level: 'GOOD',
-    badgeText: 'GOOD',
-    shortReason: 'Sweet spot 29.70–30.15 · Reliable bite',
-    summary: 'Catfish sweet spot pressure — reliable ledge & channel bite',
-    accentHex: '#4ade80',
-    glowRgba: 'rgba(74, 222, 128, 0.32)',
-    badgeClass: 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/45 font-bold',
-    podTintClass: 'bg-slate-900/70 hover:bg-emerald-950/35',
-    trendTextClass: 'text-emerald-300',
+    level: 'TOUGH',
+    badgeText: 'TOUGH',
+    shortReason: `Heavy High > 30.30 · ${trendLabel}`,
+    summary: `Heavy high pressure (> 30.30 inHg), ${trendLabel.toLowerCase()} — catfish locked tight to deep cover`,
+    accentHex: '#fb7185',
+    glowRgba: 'rgba(244, 63, 94, 0.42)',
+    badgeClass: 'bg-rose-500/90 text-white font-black',
+    podTintClass: 'bg-rose-950/35 hover:bg-rose-900/45',
+    trendLabel,
+    trendArrowHex,
+    trendTextClass,
   };
 }
 
@@ -448,11 +446,11 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
       : `${deltaInHg > 0 ? '+' : ''}${deltaInHg.toFixed(2)}`;
 
   const verdictArrowX =
-    verdict.level === 'PRIME'
-      ? CX + 64
-      : verdict.level === 'TOUGH'
-      ? CX + 68
-      : CX + 58;
+    verdict.level === 'LOW'
+      ? CX + 44
+      : verdict.level === 'HIGH'
+      ? CX + 56
+      : CX + 66;
 
   return (
     <div className={`relative select-none ${className}`}>
@@ -693,12 +691,12 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
           >
             {verdict.level}
           </text>
-          {/* Vector Trend Arrow beside Verdict */}
+          {/* Vector Trend Arrow beside Pressure Zone (colored independently for Rising/Falling/Steady) */}
           <g
             transform={`translate(${verdictArrowX}, 313)`}
             fill="none"
-            stroke={verdict.accentHex}
-            strokeWidth="3.4"
+            stroke={verdict.trendArrowHex}
+            strokeWidth="3.6"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
@@ -731,89 +729,78 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
           {verdict.shortReason}
         </text>
 
-        {/* 8. Compact Catfish Zone Key (2x2 high-contrast chips; active rule illuminated) */}
+        {/* 8. Compact Catfish Pressure Zone Key (2x2 high-contrast chips matching the 4 fixed dial arcs 1-to-1) */}
         <g fontFamily="ui-sans-serif, system-ui, -apple-system, sans-serif">
-          {/* PRIME · Drop >= 0.05 */}
+          {/* LOW · < 29.70 */}
           <rect
             x="132"
             y="350"
             width="114"
             height="19"
             rx="9.5"
-            fill={verdict.level === 'PRIME' ? 'rgba(16, 185, 129, 0.22)' : '#121722'}
-            stroke={verdict.level === 'PRIME' ? '#34d399' : '#263042'}
-            strokeWidth={verdict.level === 'PRIME' ? 1.5 : 0.9}
+            fill={verdict.level === 'LOW' ? 'rgba(56, 189, 248, 0.22)' : '#121722'}
+            stroke={verdict.level === 'LOW' ? '#38bdf8' : '#263042'}
+            strokeWidth={verdict.level === 'LOW' ? 1.5 : 0.9}
           />
-          <circle cx="143" cy="359.5" r="3.6" fill="#34d399" />
+          <circle cx="143" cy="359.5" r="3.6" fill="#38bdf8" />
           <text
             x="151"
             y="360"
             dominantBaseline="central"
-            fill={verdict.level === 'PRIME' ? '#ffffff' : '#94a3b8'}
+            fill={verdict.level === 'LOW' ? '#ffffff' : '#94a3b8'}
             fontSize="8.4"
-            fontWeight={verdict.level === 'PRIME' ? 800 : 600}
+            fontWeight={verdict.level === 'LOW' ? 800 : 600}
           >
-            PRIME · Drop ≥.05
+            LOW · &lt; 29.70
           </text>
 
-          {/* GOOD · Sweet / Low */}
+          {/* IDEAL · 29.70–30.15 */}
           <rect
             x="254"
             y="350"
             width="114"
             height="19"
             rx="9.5"
-            fill={
-              verdict.level === 'GOOD'
-                ? verdict.accentHex === '#38bdf8'
-                  ? 'rgba(56, 189, 248, 0.2)'
-                  : 'rgba(74, 222, 128, 0.2)'
-                : '#121722'
-            }
-            stroke={verdict.level === 'GOOD' ? verdict.accentHex : '#263042'}
-            strokeWidth={verdict.level === 'GOOD' ? 1.5 : 0.9}
+            fill={verdict.level === 'IDEAL' ? 'rgba(74, 222, 128, 0.22)' : '#121722'}
+            stroke={verdict.level === 'IDEAL' ? '#4ade80' : '#263042'}
+            strokeWidth={verdict.level === 'IDEAL' ? 1.5 : 0.9}
           />
-          <circle
-            cx="265"
-            cy="359.5"
-            r="3.6"
-            fill={verdict.level === 'GOOD' ? verdict.accentHex : '#4ade80'}
-          />
+          <circle cx="265" cy="359.5" r="3.6" fill="#4ade80" />
           <text
             x="273"
             y="360"
             dominantBaseline="central"
-            fill={verdict.level === 'GOOD' ? '#ffffff' : '#94a3b8'}
-            fontSize="8.4"
-            fontWeight={verdict.level === 'GOOD' ? 800 : 600}
+            fill={verdict.level === 'IDEAL' ? '#ffffff' : '#94a3b8'}
+            fontSize="8.2"
+            fontWeight={verdict.level === 'IDEAL' ? 800 : 600}
           >
-            GOOD · Sweet/Low
+            IDEAL · 29.7–30.15
           </text>
 
-          {/* FAIR · High 30.15–30.30 */}
+          {/* HIGH · 30.15–30.30 */}
           <rect
             x="132"
             y="373"
             width="114"
             height="19"
             rx="9.5"
-            fill={verdict.level === 'FAIR' ? 'rgba(245, 158, 11, 0.22)' : '#121722'}
-            stroke={verdict.level === 'FAIR' ? '#fbbf24' : '#263042'}
-            strokeWidth={verdict.level === 'FAIR' ? 1.5 : 0.9}
+            fill={verdict.level === 'HIGH' ? 'rgba(245, 158, 11, 0.22)' : '#121722'}
+            stroke={verdict.level === 'HIGH' ? '#fbbf24' : '#263042'}
+            strokeWidth={verdict.level === 'HIGH' ? 1.5 : 0.9}
           />
           <circle cx="143" cy="382.5" r="3.6" fill="#fbbf24" />
           <text
             x="151"
             y="383"
             dominantBaseline="central"
-            fill={verdict.level === 'FAIR' ? '#ffffff' : '#94a3b8'}
+            fill={verdict.level === 'HIGH' ? '#ffffff' : '#94a3b8'}
             fontSize="8.4"
-            fontWeight={verdict.level === 'FAIR' ? 800 : 600}
+            fontWeight={verdict.level === 'HIGH' ? 800 : 600}
           >
-            FAIR · 30.15–30.30
+            HIGH · 30.15–30.30
           </text>
 
-          {/* TOUGH · >30.30 or Rising >=30.15 */}
+          {/* TOUGH · > 30.30 */}
           <rect
             x="254"
             y="373"
@@ -833,7 +820,7 @@ export const FishingBarometerDial: React.FC<FishingBarometerDialProps> = ({
             fontSize="8.4"
             fontWeight={verdict.level === 'TOUGH' ? 800 : 600}
           >
-            TOUGH · &gt;30.3 / ↑
+            TOUGH · &gt; 30.30
           </text>
         </g>
 
@@ -2070,12 +2057,12 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
             >
               {pressureInHg.toFixed(2)}
             </text>
-            {/* Vector Trend Arrow (Falling / Rising / Steady) */}
+            {/* Vector Trend Arrow (Falling / Rising / Steady — independent color from pressure band) */}
             <g
               transform={`translate(${BCX + 58}, ${BCY + 135})`}
               fill="none"
-              stroke={verdict.accentHex}
-              strokeWidth="6"
+              stroke={verdict.trendArrowHex}
+              strokeWidth="7"
               strokeLinecap="round"
               strokeLinejoin="round"
             >

@@ -29,7 +29,7 @@ interface PressureRangeInfo {
   range: string;
   inHgRange: [number, number];
   status: string;
-  rating: 'Prime' | 'Good' | 'Fair' | 'Tough' | 'Poor';
+  rating: 'Low' | 'Ideal' | 'High' | 'Tough';
   badgeColor: string;
   biteCondition: string;
   fishLocation: string;
@@ -46,68 +46,55 @@ const LAUNCH_PIN_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 const PRESSURE_ZONES: PressureRangeInfo[] = [
   {
-    range: 'Pre-Frontal Drop (Falling ≥ 0.05 inHg / 3h)',
-    inHgRange: [29.0, 30.8],
-    status: 'Falling Fast',
-    rating: 'Prime',
-    badgeColor: 'text-emerald-300 bg-emerald-950/60 border-emerald-500/40',
-    biteCondition:
-      'Peak Feeding Frenzy: Trophy catfish feed aggressively ahead of incoming fronts, clouds, and storms.',
-    fishLocation:
-      'Moving aggressively up onto shallow flats, current seams, and channel edges.',
-    tactic:
-      'Fast drifts, large fresh cut bait chunks, active planer boards, and rattle floats.',
-  },
-  {
     range: 'Low / Overcast (< 29.70 inHg)',
     inHgRange: [29.0, 29.7],
-    status: 'Low & Rainy',
-    rating: 'Good',
+    status: 'Low Pressure',
+    rating: 'Low',
     badgeColor: 'text-sky-300 bg-sky-950/60 border-sky-500/40',
     biteCondition:
-      'Overcast skies and rain scatter baitfish; predators roam freely away from heavy timber.',
+      'Low pressure and cloud cover scatter baitfish; catfish roam freely away from heavy timber.',
     fishLocation:
-      'Suspended in mid-depths or roaming flats without fear of direct sunlight.',
+      'Suspended in mid-depths or roaming shallow flats without direct sunlight.',
     tactic:
       'Suspended down-rods, slip-bobbers with live bait, drifting shallow flats.',
   },
   {
     range: 'Catfish Sweet Spot (29.70 – 30.15 inHg)',
     inHgRange: [29.7, 30.15],
-    status: 'Sweet Spot',
-    rating: 'Good',
-    badgeColor: 'text-emerald-300 bg-emerald-950/50 border-emerald-500/35',
+    status: 'Ideal Sweet Spot',
+    rating: 'Ideal',
+    badgeColor: 'text-emerald-300 bg-emerald-950/50 border-emerald-500/40',
     biteCondition:
-      'Reliable, predictable feeding windows governed by current generation and solunar times.',
+      'Prime comfort range with reliable, predictable feeding windows along current and structure.',
     fishLocation:
-      'Staged on primary river ledges, wing dams, humps, and logjams.',
+      'Staged on primary river ledges, wing dams, humps, and channel edges.',
     tactic: 'Carolina slip-sinker, Santee Cooper rigs bumping current breaks.',
   },
   {
-    range: 'Post-Front / Heavy High (> 30.30 or Rising ≥ 30.15)',
-    inHgRange: [30.15, 30.8],
-    status: 'High Lockdown',
-    rating: 'Tough',
-    badgeColor: 'text-rose-300 bg-rose-950/60 border-rose-500/40',
-    biteCondition:
-      'The "Bluebird Sky" Lockdown: Post-cold front high pressure expands swim bladders and causes discomfort.',
-    fishLocation:
-      'Buried deep inside dense rootwads, logjams, or belly-to-the-mud in the deepest holes.',
-    tactic:
-      'Downsize baits, dead-stick directly in the brush, punch baits right in front of their noses.',
-  },
-  {
-    range: 'Elevated High (30.15 – 30.30 inHg, Steady)',
+    range: 'Elevated High (30.15 – 30.30 inHg)',
     inHgRange: [30.15, 30.3],
     status: 'Elevated High',
-    rating: 'Fair',
+    rating: 'High',
     badgeColor: 'text-amber-300 bg-amber-950/60 border-amber-500/40',
     biteCondition:
-      'Fish tighten to cover as pressure climbs, but acclimate after 48–72 hours. Bites peak at dawn, dusk, and shaded banks.',
+      'Fish tighten closer to cover under elevated pressure. Bites concentrate around shade, deep edges, and dawn/dusk.',
     fishLocation:
       'Shaded river bends, deep scour holes under bridges, dense underwater timber.',
     tactic:
-      'Fresh bloody cut bait heads placed right on the deepest edge of structure.',
+      'Fresh bloody cut bait placed right on the deepest edge of structure.',
+  },
+  {
+    range: 'Heavy High Lockdown (> 30.30 inHg)',
+    inHgRange: [30.3, 30.8],
+    status: 'Heavy High Lockdown',
+    rating: 'Tough',
+    badgeColor: 'text-rose-300 bg-rose-950/60 border-rose-500/40',
+    biteCondition:
+      'The "Bluebird Sky" Lockdown: Heavy high pressure compresses feeding windows and pushes fish tight to bottom cover.',
+    fishLocation:
+      'Buried deep inside dense rootwads, logjams, or belly-to-the-mud in the deepest holes.',
+    tactic:
+      'Downsize baits, dead-stick directly in the brush, and keep baits right in front of their noses.',
   },
 ];
 
@@ -200,16 +187,13 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
     [livePressure, liveTrend]
   );
 
-  // Determine current active catfish zone (100% unified with getCatfishPressureVerdict)
+  // Current pressure zone strictly matches the needle's fixed color band on the dial
   const activeZone = useMemo(() => {
-    if (liveTrend === 'falling') return PRESSURE_ZONES[0];
-    if ((liveTrend === 'rising' && livePressure >= 30.15) || livePressure > 30.3) {
-      return PRESSURE_ZONES[3];
-    }
-    if (livePressure < 29.7) return PRESSURE_ZONES[1];
-    if (livePressure > 30.15) return PRESSURE_ZONES[4];
-    return PRESSURE_ZONES[2];
-  }, [livePressure, liveTrend]);
+    if (livePressure < 29.7) return PRESSURE_ZONES[0];
+    if (livePressure <= 30.15) return PRESSURE_ZONES[1];
+    if (livePressure <= 30.3) return PRESSURE_ZONES[2];
+    return PRESSURE_ZONES[3];
+  }, [livePressure]);
 
   const handlePinLaunchPressure = () => {
     const nextPin: LaunchPinState = {
@@ -372,13 +356,11 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
                   </div>
 
                   <div className="pt-2.5 border-t border-slate-800/90 flex items-center justify-between gap-2 text-xs">
-                    <span className="text-slate-400">Catfish Bite Diagnosis</span>
+                    <span className="text-slate-400">Current Pressure Zone</span>
                     <span
                       className={`font-mono font-bold px-2.5 py-1 rounded-lg border ${activeZone.badgeColor}`}
                     >
-                      {activeZone.rating === 'Prime'
-                        ? 'Prime Bite Window'
-                        : `${activeZone.rating} Bite Conditions`}
+                      {activeZone.status}
                     </span>
                   </div>
                 </div>
@@ -449,6 +431,16 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
                       <strong className="text-white">Target Zone:</strong>{' '}
                       {activeZone.fishLocation}
                     </p>
+                    {liveTrend === 'falling' && (
+                      <p className="text-xs text-emerald-300/95 leading-relaxed pt-1">
+                        <strong>Falling trend ({signed3hDeltaLabel} / 3h):</strong> Dropping barometer encourages catfish to loosen up and move toward feeding edges as pressure eases.
+                      </p>
+                    )}
+                    {liveTrend === 'rising' && (
+                      <p className="text-xs text-rose-300/95 leading-relaxed pt-1">
+                        <strong>Rising trend ({signed3hDeltaLabel} / 3h):</strong> Building pressure tends to push fish tighter to bottom cover—slow down and fish tight to structure.
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -463,7 +455,7 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
                 <span>Good Bite Times vs Bad Bite Times Breakdown</span>
               </h3>
               <span className="text-[11px] text-slate-400">
-                Catfish peak on pre-front drops (Prime) before post-front high-pressure lockdown (Tough)
+                Dial color reflects current pressure; 3-hour arrow shows whether it is falling, steady, or rising
               </span>
             </div>
 
@@ -473,7 +465,7 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
                 <div className="flex items-center gap-2 text-emerald-400">
                   <CheckCircle2 className="w-5 h-5 shrink-0" />
                   <h4 className="font-bold text-sm uppercase tracking-wide">
-                    Prime &amp; Good Bite Times
+                    Ideal &amp; Low Pressure Windows
                   </h4>
                 </div>
 
@@ -519,7 +511,7 @@ export const PressureGuideModal: React.FC<PressureGuideModalProps> = ({
                 <div className="space-y-2.5 text-xs text-slate-300">
                   <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800">
                     <strong className="text-rose-300 block mb-0.5">
-                      1. Post-Cold Front Lockdown (Rising ≥ 30.15 or Heavy High &gt; 30.30)
+                      1. Heavy High Pressure Lockdown (&gt; 30.30 inHg, especially while Rising)
                     </strong>
                     <span>
                       Post-frontal &quot;bluebird skies&quot; with crisp north winds and heavy high pressure. Fish swim bladders expand, creating physical pressure against organs. Fish shut their mouths and lock to the bottom.
