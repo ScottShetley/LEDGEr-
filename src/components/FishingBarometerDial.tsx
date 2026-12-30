@@ -1249,17 +1249,24 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
   const verdict = getCatfishPressureVerdict(pressureInHg, trend);
 
   const clampedSkyProgress = Math.max(0, Math.min(1, skyProgress));
-  // Celestial body sweeps cleanly across upper bezel from -62° (left/sunrise) to +62° (right/sunset)
-  const celestialAngle = -62 + clampedSkyProgress * 124;
-  const celestialPos = polarToCartesian(BCX, BCY, 260, celestialAngle);
+  // Celestial body sweeps cleanly across upper bezel from -64° (left horizon) to +64° (right horizon)
+  const celestialAngle = -64 + clampedSkyProgress * 128;
+  const celestialPos = polarToCartesian(BCX, BCY, 261.5, celestialAngle);
 
   const geom = useMemo(() => {
-    // Upper Sky & Weather Horizon Arc (-83 deg to +83 deg)
-    const upperBezelPath = createAnnularSectorPath(BCX, BCY, 216, 304, -83, 83);
-    const upperOuterRimPath = createAnnularSectorPath(BCX, BCY, 297, 304, -82, 82);
-    // Subtle golden-hour bite zone bands at Dawn (left) and Dusk (right) edges
-    const dawnGlowPath = createAnnularSectorPath(BCX, BCY, 217, 297, -83, -54);
-    const duskGlowPath = createAnnularSectorPath(BCX, BCY, 217, 297, 54, 83);
+    // Full-bleed Upper Sky & Weather Horizon Arc (flush from inner collar r=214 to outer metal bezel r=309)
+    const upperBezelPath = createAnnularSectorPath(BCX, BCY, 214, 309, -86, 86);
+    const upperSpecularRimPath = createAnnularSectorPath(BCX, BCY, 305.5, 309, -85.5, 85.5);
+    const upperSolunarRimPath = createAnnularSectorPath(BCX, BCY, 302.5, 309, -85.5, 85.5);
+    // Subtle curved glass highlight hugging the upper-left sky arch
+    const upperGlassSheenPath = createAnnularSectorPath(BCX, BCY, 272, 306, -58, 28);
+    // Whisper-thin celestial transit arc track from left horizon to right horizon
+    const trackStart = polarToCartesian(BCX, BCY, 261.5, -75);
+    const trackEnd = polarToCartesian(BCX, BCY, 261.5, 75);
+    const celestialTrackPath = `M ${trackStart.x.toFixed(2)} ${trackStart.y.toFixed(2)} A 261.5 261.5 0 0 1 ${trackEnd.x.toFixed(2)} ${trackEnd.y.toFixed(2)}`;
+    // Left & right horizon anchor points for Sunrise / Sunset glows & sun-crest domes
+    const leftHorizonPos = polarToCartesian(BCX, BCY, 261.5, -86);
+    const rightHorizonPos = polarToCartesian(BCX, BCY, 261.5, 86);
 
     // 3 sculpted curved lower bezel buttons (symmetrical across the exposed lower half)
     const heatBezelPath = createAnnularSectorPath(BCX, BCY, 216, 304, 214, 273);
@@ -1276,13 +1283,15 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
     const filterPos = polarToCartesian(BCX, BCY, 259, 180);
     const offlinePos = polarToCartesian(BCX, BCY, 259, 116.5);
 
-    // Night starfield points along upper arc
+    // Night starfield points along upper arc (clustered in the darker upper sky)
     const nightStars = [
-      { ...polarToCartesian(BCX, BCY, 274, -52), r: 3.2 },
-      { ...polarToCartesian(BCX, BCY, 244, -26), r: 2.5 },
-      { ...polarToCartesian(BCX, BCY, 282, 4), r: 3.4 },
-      { ...polarToCartesian(BCX, BCY, 246, 32), r: 2.6 },
-      { ...polarToCartesian(BCX, BCY, 272, 56), r: 3.0 },
+      { ...polarToCartesian(BCX, BCY, 282, -48), r: 3.0 },
+      { ...polarToCartesian(BCX, BCY, 242, -30), r: 2.3 },
+      { ...polarToCartesian(BCX, BCY, 288, -12), r: 2.6 },
+      { ...polarToCartesian(BCX, BCY, 250, 6), r: 3.4 },
+      { ...polarToCartesian(BCX, BCY, 286, 24), r: 2.4 },
+      { ...polarToCartesian(BCX, BCY, 244, 42), r: 2.8 },
+      { ...polarToCartesian(BCX, BCY, 280, 54), r: 2.5 },
     ];
 
     // Inner scale ticks (29.0 .. 31.0 every 0.20 inHg)
@@ -1298,9 +1307,12 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
 
     return {
       upperBezelPath,
-      upperOuterRimPath,
-      dawnGlowPath,
-      duskGlowPath,
+      upperSpecularRimPath,
+      upperSolunarRimPath,
+      upperGlassSheenPath,
+      celestialTrackPath,
+      leftHorizonPos,
+      rightHorizonPos,
       heatBezelPath,
       filterBezelPath,
       offlineBezelPath,
@@ -1326,7 +1338,8 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
   const isFilterHighlighted = activeFiltersCount > 0 || filterOpen;
   const isOfflineCyan = !isBanking && (offlineReady || offlineOpen);
 
-  // Pick live sky gradient ID based on time-of-day + weather report
+  // Pick live base sky gradient ID based on time-of-day + weather report
+  // (Sunrise/Sunset atmospheric horizon glows layer seamlessly on top and flip Day vs Night)
   const skyFillId =
     weatherCondition === 'storm'
       ? 'url(#cmd-sky-storm)'
@@ -1336,20 +1349,30 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
         : 'url(#cmd-sky-night-cloudy)'
       : !isDaytime
       ? 'url(#cmd-sky-night)'
-      : skyPhase === 'dawn'
-      ? 'url(#cmd-sky-dawn)'
-      : skyPhase === 'dusk'
-      ? 'url(#cmd-sky-dusk)'
       : 'url(#cmd-sky-day)';
 
-  // Solunar active rim highlight on the top arc (clean neutral metal during normal hours)
+  // Horizon glow intensity: vibrant on clear/partly-cloudy skies, softer under overcast/rain/storm
+  const isClearishSky = weatherCondition === 'clear' || weatherCondition === 'partly_cloudy';
+  const sunriseGlowOpacity = isClearishSky
+    ? skyPhase === 'dawn'
+      ? 1
+      : 0.9
+    : 0.45;
+  const sunsetGlowOpacity = isClearishSky
+    ? skyPhase === 'dusk'
+      ? 1
+      : 0.92
+    : 0.45;
+
+  // Solunar active rim highlight on the top arc (subtle glass specular edge during normal hours)
+  const hasActiveSolunar = solunarRating === 'Major' || solunarRating === 'Minor';
   const upperRimFill =
     solunarRating === 'Major'
       ? '#34d399'
       : solunarRating === 'Minor'
       ? '#fbbf24'
-      : '#94a3b8';
-  const upperRimOpacity = solunarRating === 'Inactive' ? 0.42 : 0.88;
+      : '#ffffff';
+  const upperRimOpacity = hasActiveSolunar ? 0.88 : 0.2;
 
   // Accurate Moon shadow offset for nighttime moon phase disc
   const moonPhaseLower = moonPhaseName.toLowerCase();
@@ -1358,7 +1381,8 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
   // Shadow circle offset: 0% -> 0 (fully dark), 50% -> +/-18 (half moon), 100% -> +/-40 (fully lit)
   const moonShadowShift = (moonIllum / 100) * 38 * (isWaning ? 1 : -1);
 
-  const skyTooltip = `${weatherLabel}${nextEventLabel ? ` · ${nextEventLabel}` : ''} · ${moonPhaseName} (${moonIllum}%)${
+  const skyOrientationLabel = isDaytime ? 'Sunrise → Sunset' : 'Sunset → Sunrise';
+  const skyTooltip = `${weatherLabel} (${skyOrientationLabel})${nextEventLabel ? ` · ${nextEventLabel}` : ''} · ${moonPhaseName} (${moonIllum}%)${
     solunarRating !== 'Inactive' ? ` · ${solunarRating} Bite Window Active` : ''
   }. Tap for Sun & Lunar Guide.`;
 
@@ -1379,38 +1403,90 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
             <stop offset="100%" stopColor="#94a3b8" />
           </linearGradient>
 
-          {/* Dynamic Sky & Weather Horizon Gradients */}
-          <linearGradient id="cmd-sky-day" x1="0%" y1="100%" x2="100%" y2="0%">
+          {/* Full-Bleed Dynamic Sky Base Gradients (zenith-to-horizon depth) */}
+          <linearGradient id="cmd-sky-day" x1="0%" y1="0%" x2="0%" y2="100%">
             <stop offset="0%" stopColor="#0369a1" />
-            <stop offset="50%" stopColor="#0284c7" />
-            <stop offset="100%" stopColor="#075985" />
+            <stop offset="48%" stopColor="#0284c7" />
+            <stop offset="100%" stopColor="#38bdf8" />
           </linearGradient>
-          <linearGradient id="cmd-sky-dawn" x1="0%" y1="50%" x2="100%" y2="50%">
-            <stop offset="0%" stopColor="#d97706" />
-            <stop offset="40%" stopColor="#0284c7" />
-            <stop offset="100%" stopColor="#1e3a8a" />
-          </linearGradient>
-          <linearGradient id="cmd-sky-dusk" x1="0%" y1="50%" x2="100%" y2="50%">
-            <stop offset="0%" stopColor="#1e3a8a" />
-            <stop offset="60%" stopColor="#0284c7" />
-            <stop offset="100%" stopColor="#ea580c" />
-          </linearGradient>
-          <linearGradient id="cmd-sky-night" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#0f172a" />
-            <stop offset="50%" stopColor="#1e1b4b" />
-            <stop offset="100%" stopColor="#090d1a" />
+          <linearGradient id="cmd-sky-night" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#060b18" />
+            <stop offset="55%" stopColor="#0f172a" />
+            <stop offset="100%" stopColor="#1e1b4b" />
           </linearGradient>
           <linearGradient id="cmd-sky-overcast" x1="0%" y1="0%" x2="0%" y2="100%">
             <stop offset="0%" stopColor="#475569" />
+            <stop offset="65%" stopColor="#334155" />
             <stop offset="100%" stopColor="#1e293b" />
           </linearGradient>
           <linearGradient id="cmd-sky-night-cloudy" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#334155" />
-            <stop offset="100%" stopColor="#0f172a" />
+            <stop offset="0%" stopColor="#1e293b" />
+            <stop offset="100%" stopColor="#0b1120" />
           </linearGradient>
           <linearGradient id="cmd-sky-storm" x1="0%" y1="0%" x2="0%" y2="100%">
             <stop offset="0%" stopColor="#1e293b" />
             <stop offset="100%" stopColor="#090e1a" />
+          </linearGradient>
+
+          {/* Smooth Radial Sunrise & Sunset Horizon Glows (Zero Hard Cutoff Lines; Flip Day vs Night) */}
+          <radialGradient
+            id="cmd-glow-sunrise-left"
+            gradientUnits="userSpaceOnUse"
+            cx={geom.leftHorizonPos.x}
+            cy={geom.leftHorizonPos.y + 8}
+            r="168"
+          >
+            <stop offset="0%" stopColor="#fef08a" stopOpacity="0.96" />
+            <stop offset="28%" stopColor="#fbbf24" stopOpacity="0.82" />
+            <stop offset="56%" stopColor="#fb923c" stopOpacity="0.34" />
+            <stop offset="82%" stopColor="#38bdf8" stopOpacity="0.08" />
+            <stop offset="100%" stopColor="#0284c7" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient
+            id="cmd-glow-sunrise-right"
+            gradientUnits="userSpaceOnUse"
+            cx={geom.rightHorizonPos.x}
+            cy={geom.rightHorizonPos.y + 8}
+            r="168"
+          >
+            <stop offset="0%" stopColor="#fef08a" stopOpacity="0.96" />
+            <stop offset="28%" stopColor="#fbbf24" stopOpacity="0.82" />
+            <stop offset="56%" stopColor="#fb923c" stopOpacity="0.34" />
+            <stop offset="82%" stopColor="#38bdf8" stopOpacity="0.08" />
+            <stop offset="100%" stopColor="#0f172a" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient
+            id="cmd-glow-sunset-right"
+            gradientUnits="userSpaceOnUse"
+            cx={geom.rightHorizonPos.x}
+            cy={geom.rightHorizonPos.y + 8}
+            r="174"
+          >
+            <stop offset="0%" stopColor="#fed7aa" stopOpacity="0.94" />
+            <stop offset="24%" stopColor="#f97316" stopOpacity="0.86" />
+            <stop offset="50%" stopColor="#dc2626" stopOpacity="0.48" />
+            <stop offset="76%" stopColor="#7e22ce" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#1e1b4b" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient
+            id="cmd-glow-sunset-left"
+            gradientUnits="userSpaceOnUse"
+            cx={geom.leftHorizonPos.x}
+            cy={geom.leftHorizonPos.y + 8}
+            r="174"
+          >
+            <stop offset="0%" stopColor="#fed7aa" stopOpacity="0.94" />
+            <stop offset="24%" stopColor="#f97316" stopOpacity="0.86" />
+            <stop offset="50%" stopColor="#dc2626" stopOpacity="0.48" />
+            <stop offset="76%" stopColor="#7e22ce" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#1e1b4b" stopOpacity="0" />
+          </radialGradient>
+
+          {/* Subtle Curved Glass Reflection across Sky Window */}
+          <linearGradient id="cmd-sky-glass-sheen" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.24" />
+            <stop offset="60%" stopColor="#ffffff" stopOpacity="0.06" />
+            <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
           </linearGradient>
 
           <clipPath id="cmd-sky-arc-clip">
@@ -1508,29 +1584,103 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
         >
           <title>{skyTooltip}</title>
 
-          {/* Sky Window Base */}
+          {/* Full-Bleed Sky Window Base (fills flush edge-to-edge between metal bezel & inner collar) */}
           <path
             d={geom.upperBezelPath}
             fill={skyFillId}
             stroke="#020617"
-            strokeWidth="5"
+            strokeWidth="2.5"
             strokeLinejoin="round"
             className="transition-opacity duration-150 group-hover/sky:opacity-92 group-focus-visible/sky:stroke-sky-300"
           />
 
-          {/* Clipped Sky Contents (Horizon Glows, Stars, Traveling Sun/Moon, Clouds, Rain, Storm) */}
+          {/* Clipped Sky Contents (Flipped Sunrise/Sunset Horizons, Track, Stars, Sun/Moon, Weather & Glass Depth) */}
           <g clipPath="url(#cmd-sky-arc-clip)" pointerEvents="none">
-            {/* Subtle Golden-Hour Dawn & Dusk Horizon Glows during Clear/Partly Cloudy Daylight */}
-            {isDaytime && (weatherCondition === 'clear' || weatherCondition === 'partly_cloudy') && (
+            {/* Smooth Blended Sunrise & Sunset Horizons — Day: Sunrise Left / Sunset Right · Night: Flips to Sunset Left / Sunrise Right */}
+            {isDaytime ? (
               <>
-                <path d={geom.dawnGlowPath} fill="#f59e0b" fillOpacity="0.28" />
-                <path d={geom.duskGlowPath} fill="#f97316" fillOpacity="0.3" />
+                <rect
+                  x="0"
+                  y="0"
+                  width="640"
+                  height="340"
+                  fill="url(#cmd-glow-sunrise-left)"
+                  opacity={sunriseGlowOpacity}
+                />
+                <rect
+                  x="0"
+                  y="0"
+                  width="640"
+                  height="340"
+                  fill="url(#cmd-glow-sunset-right)"
+                  opacity={sunsetGlowOpacity}
+                />
+                {/* Soft Rising Sun Crest (Left) & Setting Sun Crest (Right) peeking over each horizon */}
+                <circle
+                  cx={geom.leftHorizonPos.x}
+                  cy={geom.leftHorizonPos.y + 12}
+                  r={22}
+                  fill="#fef08a"
+                  fillOpacity={sunriseGlowOpacity * 0.85}
+                />
+                <circle
+                  cx={geom.rightHorizonPos.x}
+                  cy={geom.rightHorizonPos.y + 12}
+                  r={22}
+                  fill="#fb923c"
+                  fillOpacity={sunsetGlowOpacity * 0.85}
+                />
+              </>
+            ) : (
+              <>
+                <rect
+                  x="0"
+                  y="0"
+                  width="640"
+                  height="340"
+                  fill="url(#cmd-glow-sunset-left)"
+                  opacity={sunsetGlowOpacity}
+                />
+                <rect
+                  x="0"
+                  y="0"
+                  width="640"
+                  height="340"
+                  fill="url(#cmd-glow-sunrise-right)"
+                  opacity={sunriseGlowOpacity}
+                />
+                {/* Flipped Night Horizons: Setting Sun Crest (Left) & Upcoming Sunrise Crest (Right) */}
+                <circle
+                  cx={geom.leftHorizonPos.x}
+                  cy={geom.leftHorizonPos.y + 12}
+                  r={20}
+                  fill="#f97316"
+                  fillOpacity={sunsetGlowOpacity * 0.8}
+                />
+                <circle
+                  cx={geom.rightHorizonPos.x}
+                  cy={geom.rightHorizonPos.y + 12}
+                  r={20}
+                  fill="#fde047"
+                  fillOpacity={sunriseGlowOpacity * 0.82}
+                />
               </>
             )}
 
+            {/* Whisper-thin Celestial Arc Track connecting Left Horizon to Right Horizon */}
+            <path
+              d={geom.celestialTrackPath}
+              fill="none"
+              stroke="#ffffff"
+              strokeOpacity={isDaytime ? 0.22 : 0.16}
+              strokeWidth="2.2"
+              strokeDasharray="6 10"
+              strokeLinecap="round"
+            />
+
             {/* Crisp Pinpoint Stars at Night (when not heavily overcast/raining) */}
-            {!isDaytime && (weatherCondition === 'clear' || weatherCondition === 'partly_cloudy') && (
-              <g fill="#f8fafc" fillOpacity="0.82">
+            {!isDaytime && isClearishSky && (
+              <g fill="#f8fafc" fillOpacity="0.86">
                 {geom.nightStars.map((st, idx) => (
                   <circle key={idx} cx={st.x} cy={st.y} r={st.r} />
                 ))}
@@ -1733,11 +1883,31 @@ export const BarometerCommandBezel: React.FC<BarometerCommandBezelProps> = ({
                 })}
               </g>
             )}
+            {/* Recessed Instrument Inner Bevel Shadows + Curved Watch-Glass Specular Sheen */}
+            <circle
+              cx={BCX}
+              cy={BCY}
+              r={309}
+              fill="none"
+              stroke="#020617"
+              strokeOpacity="0.45"
+              strokeWidth="6"
+            />
+            <circle
+              cx={BCX}
+              cy={BCY}
+              r={214}
+              fill="none"
+              stroke="#020617"
+              strokeOpacity="0.42"
+              strokeWidth="6"
+            />
+            <path d={geom.upperGlassSheenPath} fill="url(#cmd-sky-glass-sheen)" />
           </g>
 
-          {/* Outer Chamfered Rim (Neutral Metallic Normally; Emerald/Amber Glow when Solunar Bite Window is Active!) */}
+          {/* Outer Rim Highlight (Delicate Specular Edge Normally; Emerald/Amber Glow when Solunar Bite Window is Active) */}
           <path
-            d={geom.upperOuterRimPath}
+            d={hasActiveSolunar ? geom.upperSolunarRimPath : geom.upperSpecularRimPath}
             fill={upperRimFill}
             fillOpacity={upperRimOpacity}
             pointerEvents="none"
