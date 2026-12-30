@@ -269,18 +269,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleCopyInvite = () => {
     const appUrl = window.location.origin;
+    const demoUrl = getPublicDemoUrl();
     const inviteText = `🎣 Hey! I'm testing my freshwater river catch ledger app, LEDGEr (by BIGGUY_littleboat).
 
-I'd love your feedback on the water! Here is how to install it in 10 seconds:
+You can explore the live read-only demo right away here:
+${demoUrl}
 
-1. Tap this link in Safari (iPhone) or Chrome (Android):
+Or to test with your own catches (Invite-Only Closed Beta):
+1. Open this link in Safari (iPhone) or Chrome (Android):
 ${appUrl}
 
-2. Tap Share (or 3-dots Menu) -> "Add to Home Screen". This installs it as a full-screen app.
+2. Sign in with your approved Google account (or tap "Request Beta Access" on the sign-in screen).
 
-3. Allow Location & Camera permissions (needed to stamp GPS coordinates, read photo EXIF GPS, & stream USGS river flow).
+3. Tap Share (iPhone) or 3-dots Menu (Android) -> "Add to Home Screen" for full-screen deck mode, and allow Location & Camera permissions.
 
-Try banking a 50-mile offline map, toggling the Catch Heat Map, testing Photo EXIF GPS / Map Pin Picker, or signing in with Google to sync phone + desktop, and let me know how it works!`;
+Tap the ? TOUR button in the header for a 45-second walkthrough, try the circular Barometer/Weather Command Pod, pin your Home Waters USGS river gauge, bank a 50-mile offline map, and let me know how it runs on the water!`;
 
     navigator.clipboard.writeText(inviteText);
     setCopiedInvite(true);
@@ -292,7 +295,7 @@ Try banking a 50-mile offline map, toggling the Catch Heat Map, testing Photo EX
     const isAndroid = /Android/.test(navigator.userAgent);
     const deviceType = isIos ? 'iPhone / iOS' : isAndroid ? 'Android Phone' : 'Desktop / Other';
 
-    const subject = encodeURIComponent('LEDGEr Beta Feedback (v2.7.0)');
+    const subject = encodeURIComponent('LEDGEr Beta Feedback (v2.8.0)');
     const body = encodeURIComponent(
 `Hi David,
 
@@ -302,28 +305,28 @@ Here is my field test feedback on LEDGEr:
 [River / Body of Water]: 
 [Cell Service Quality]: (Strong LTE / Weak 1-Bar / 0 Bars / Airplane Mode)
 
-1. Live GPS, Photo EXIF GPS & Map Pin Picker:
-- Did coordinates lock accurately, and did "Pick on Map" / "Move Pin on Map" / Photo GPS detection work smoothly?
+1. Command Pod (Barometer, Weather Sky Arch & Curved Bezel Buttons):
+- Were the 4 pressure zones (LOW/IDEAL/HIGH/TOUGH), rising/falling arrow, flipping sunrise/sunset arch, and curved Heat/Filter/50-Mi buttons clear and easy to tap?
 Answer: 
 
-2. Catch Logging Speed & Inline Editing:
-- Did the 10-second catch logger and full catch editing (identity, setup, notes, photo replace/rotate) work smoothly on deck?
+2. Live USGS River Flow & Home Waters Gauge Picker:
+- Did tapping RIVER in the top bar show accurate plain-English current and let you find/save your Home Waters gauge?
 Answer: 
 
-3. Catch GPS Heat Map & 50-Mile Offline Satellite Maps:
-- Did the thermal heat map overlay and pre-banked 50-mile tiles display clearly in dead zones?
+3. Live GPS, Catch Logging, EXIF GPS & Map Pin Picker:
+- Did the 10-second catch logger, Photo EXIF GPS, "Pick / Move Pin on Map", and inline editing work smoothly on deck?
 Answer: 
 
-4. Tactical Pattern Analytics & Today's Gameplan:
-- Did the USGS streamflow (CFS), barometric/lunar guides, and "What Should I Run Today?" setups match your river conditions?
+4. 50-Mile Offline Maps, Heat Map & Cloud Sync:
+- Did pre-banked 50-mile tiles and the Heat Map work cleanly in dead zones, and did catches + photos sync across devices?
 Answer: 
 
-5. Google Cloud Cross-Device Sync & Offline Storage:
-- Did catches and photos save cleanly offline in IndexedDB and sync across devices when back online?
+5. Pattern Engine (Gameplan, Patterns, Over Time & Proven Spots):
+- Did Today's Tactical Gameplan, historical patterns, Over Time trends, and Proven Spots match your river conditions?
 Answer: 
 
-6. Trophy Baseball Card Studio & Showcase Theater:
-- How did the 100% uncropped photo fit, 90° rotate, deck swipe, AI scouting quote, and 2-card PNG export work for you?
+6. Trophy Baseball Card Studio, 3D Deck & Guided Tour:
+- How did the 45-second tour, uncropped photo fit, 90° rotate, 3D deck swipe, AI scouting quote, and 2-card PNG export work for you?
 Answer: 
 
 7. Suggestions, Issues, or Bugs:
@@ -516,7 +519,7 @@ Answer:
                   Beta Operations Center
                 </span>
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider bg-slate-800 text-slate-300 border border-slate-700 px-2 py-0.5 rounded-full">
-                  v2.7.0-PROD
+                  v2.8.0-PROD
                 </span>
               </div>
               <h2 className="text-base sm:text-lg font-bold text-white tracking-tight font-mono">
@@ -1474,6 +1477,8 @@ Answer:
         isOpen={isAboutModalOpen}
         onClose={() => setIsAboutModalOpen(false)}
         initialTab={aboutModalTab}
+        isAdmin={!isDemoMode && isAdminEmail(currentUser?.email)}
+        onStartTour={onStartTour}
       />
     </div>
   );

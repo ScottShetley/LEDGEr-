@@ -52,6 +52,8 @@ interface AboutModalProps {
   onClose: () => void;
   initialTab?: 'guide' | 'beta' | 'privacy' | 'info';
   initialSection?: string;
+  isAdmin?: boolean;
+  onStartTour?: () => void;
 }
 
 export const AboutModal: React.FC<AboutModalProps> = ({
@@ -59,6 +61,8 @@ export const AboutModal: React.FC<AboutModalProps> = ({
   onClose,
   initialTab = 'guide',
   initialSection,
+  isAdmin = false,
+  onStartTour,
 }) => {
   const [activeTab, setActiveTab] = useState<'guide' | 'beta' | 'privacy' | 'info'>(initialTab);
   const [copiedInvite, setCopiedInvite] = useState(false);
@@ -91,18 +95,21 @@ export const AboutModal: React.FC<AboutModalProps> = ({
 
   const handleCopyInvite = () => {
     const appUrl = window.location.origin;
+    const demoUrl = `${appUrl}/?demo=true`;
     const inviteText = `🎣 Hey! I'm testing my freshwater river catch ledger app, LEDGEr (by BIGGUY_littleboat).
 
-I'd love your feedback on the water! Here is how to install it in 10 seconds:
+You can explore the live read-only demo right away here:
+${demoUrl}
 
-1. Tap this link in Safari (iPhone) or Chrome (Android):
+Or to test with your own catches (Invite-Only Closed Beta):
+1. Open this link in Safari (iPhone) or Chrome (Android):
 ${appUrl}
 
-2. Tap Share (or 3-dots Menu) -> "Add to Home Screen". This installs it as a full-screen app.
+2. Sign in with your approved Google account (or tap "Request Beta Access" on the sign-in screen).
 
-3. Allow Location & Camera permissions (needed to stamp GPS coordinates, read photo EXIF GPS, & stream USGS river flow).
+3. Tap Share (iPhone) or 3-dots Menu (Android) -> "Add to Home Screen" for full-screen deck mode, and allow Location & Camera permissions.
 
-Try banking a 50-mile offline map, toggling the Catch Heat Map, testing Photo EXIF GPS / Map Pin Picker, or checking Today's Tactical Gameplan, and let me know how it works!`;
+Tap the ? TOUR button in the header for a 45-second walkthrough, try the circular Barometer/Weather Command Pod, pin your Home Waters USGS river gauge, bank a 50-mile offline map, and let me know how it runs on the water!`;
 
     navigator.clipboard.writeText(inviteText);
     setCopiedInvite(true);
@@ -114,7 +121,7 @@ Try banking a 50-mile offline map, toggling the Catch Heat Map, testing Photo EX
     const isAndroid = /Android/.test(navigator.userAgent);
     const deviceType = isIos ? 'iPhone / iOS' : isAndroid ? 'Android Phone' : 'Desktop / Other';
 
-    const subject = encodeURIComponent('LEDGEr Beta Feedback (v2.7.0)');
+    const subject = encodeURIComponent('LEDGEr Beta Feedback (v2.8.0)');
     const body = encodeURIComponent(
 `Hi David,
 
@@ -124,28 +131,28 @@ Here is my field test feedback on LEDGEr:
 [River / Body of Water]: 
 [Cell Service Quality]: (Strong LTE / Weak 1-Bar / 0 Bars / Airplane Mode)
 
-1. Live GPS, Photo EXIF GPS & Map Pin Picker:
-- Did coordinates lock accurately, and did "Pick on Map" / "Move Pin on Map" / Photo GPS detection work smoothly?
+1. Command Pod (Barometer, Weather Sky Arch & Curved Bezel Buttons):
+- Were the 4 pressure zones (LOW/IDEAL/HIGH/TOUGH), rising/falling arrow, flipping sunrise/sunset arch, and curved Heat/Filter/50-Mi buttons clear and easy to tap?
 Answer: 
 
-2. Catch Logging Speed & Inline Editing:
-- Did the 10-second catch logger and full catch editing (identity, setup, notes, photo replace/rotate) work smoothly on deck?
+2. Live USGS River Flow & Home Waters Gauge Picker:
+- Did tapping RIVER in the top bar show accurate plain-English current and let you find/save your Home Waters gauge?
 Answer: 
 
-3. Catch GPS Heat Map & 50-Mile Offline Satellite Maps:
-- Did the thermal heat map overlay and pre-banked 50-mile tiles display clearly in dead zones?
+3. Live GPS, Catch Logging, EXIF GPS & Map Pin Picker:
+- Did the 10-second catch logger, Photo EXIF GPS, "Pick / Move Pin on Map", and inline editing work smoothly on deck?
 Answer: 
 
-4. Tactical Pattern Analytics & Today's Gameplan:
-- Did the USGS streamflow (CFS), barometric/lunar guides, and "What Should I Run Today?" setups match your river conditions?
+4. 50-Mile Offline Maps, Heat Map & Cloud Sync:
+- Did pre-banked 50-mile tiles and the Heat Map work cleanly in dead zones, and did catches + photos sync across devices?
 Answer: 
 
-5. Google Cloud Cross-Device Sync & Offline Storage:
-- Did catches and photos save cleanly offline in IndexedDB and sync across devices when back online?
+5. Pattern Engine (Gameplan, Patterns, Over Time & Proven Spots):
+- Did Today's Tactical Gameplan, historical patterns, Over Time trends, and Proven Spots match your river conditions?
 Answer: 
 
-6. Trophy Baseball Card Studio & Showcase Theater:
-- How did the 100% uncropped photo fit, 90° rotate, deck swipe, AI scouting quote, and 2-card PNG export work for you?
+6. Trophy Baseball Card Studio, 3D Deck & Guided Tour:
+- How did the 45-second tour, uncropped photo fit, 90° rotate, 3D deck swipe, AI scouting quote, and 2-card PNG export work for you?
 Answer: 
 
 7. Suggestions, Issues, or Bugs:
@@ -247,7 +254,7 @@ Answer:
                 <span className="text-orange-500">r</span>
               </h1>
               <span className="text-[10px] font-mono font-bold bg-orange-500/20 text-orange-400 border border-orange-500/30 px-2 py-0.5 rounded-full">
-                v2.7.0
+                v2.8.0
               </span>
             </div>
 
@@ -265,86 +272,91 @@ Answer:
         {activeTab === 'guide' && (
           <div className="space-y-6 animate-in fade-in duration-150">
             
-            <div className="p-4 rounded-xl bg-orange-950/30 border border-orange-500/30 flex items-start gap-3">
-              <Compass className="w-5 h-5 text-orange-400 shrink-0 mt-0.5" />
-              <div className="space-y-1">
-                <h2 className="text-sm font-bold text-orange-300 font-mono">
-                  ANGLER'S DECK FIELD MANUAL
-                </h2>
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  Quick operational instructions for navigating rivers with zero cell service, rapid catch logging with Photo EXIF GPS &amp; Map Pin Picker, thermal heat maps, private cloud sync, tactical gameplans, and 3D trophy cards.
-                </p>
+            <div className="p-4 rounded-xl bg-orange-950/30 border border-orange-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <Compass className="w-5 h-5 text-orange-400 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <h2 className="text-sm font-bold text-orange-300 font-mono">
+                    ANGLER&apos;S DECK FIELD MANUAL
+                  </h2>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Quick operational instructions for the circular Barometer &amp; Sky Command Pod, Home Waters USGS river flow, 50-mile offline maps, rapid catch logging, the 4-tab Pattern Engine, and 3D trophy cards. You can also launch the interactive <strong className="text-white">45-second Guided Tour</strong> anytime from the <strong className="text-sky-300">? (TOUR)</strong> button in the header.
+                  </p>
+                </div>
               </div>
+              {onStartTour && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onStartTour();
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 hover:text-white font-mono font-bold text-xs transition shrink-0 cursor-pointer whitespace-nowrap"
+                >
+                  <Compass className="w-3.5 h-3.5" />
+                  <span>Start 45s Tour</span>
+                </button>
+              )}
             </div>
 
-            {/* Guide Section 1: 50-Mile Offline Map Banking */}
+            {/* Guide Section 1: Command Pod, Barometer, Weather Arch & 50-Mile Offline Banking */}
             <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-4 shadow-lg">
               <div className="flex items-center gap-3">
                 <div className="p-2 bg-cyan-500/20 text-cyan-400 rounded-xl border border-cyan-500/30">
-                  <Satellite className="w-5 h-5" />
+                  <Gauge className="w-5 h-5" />
                 </div>
                 <div>
                   <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-cyan-400 block">
                     Step-by-Step 01
                   </span>
                   <h3 className="text-base font-bold text-white font-mono">
-                    50-Mile Offline Satellite Map Banking
+                    Circular Command Pod, Live Sky Arch &amp; 50-Mile Offline Maps
                   </h3>
                 </div>
               </div>
 
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                When motoring down remote river pools or winding bluffs with <strong>0 cellular reception</strong>, pre-cached satellite maps continue rendering smoothly on your device.
+                On the Tactical Map, your core instruments and map controls are unified into the <strong className="text-white">top-left circular Command Pod</strong>—every zone is tappable with wet fingers:
               </p>
 
               <div className="space-y-2.5 text-xs">
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
-                  <div className="flex items-center gap-2 font-bold text-cyan-300 font-mono">
-                    <span className="w-5 h-5 rounded-full bg-cyan-500/20 flex items-center justify-center text-[10px] text-cyan-400 border border-cyan-500/30">1</span>
-                    <span>Pre-Bank at the Boat Ramp</span>
+                  <div className="flex items-center gap-2 font-bold text-sky-300 font-mono">
+                    <span className="w-5 h-5 rounded-full bg-sky-500/20 flex items-center justify-center text-[10px] text-sky-400 border border-sky-500/30">1</span>
+                    <span>Center Dial: Live Barometer &amp; Launch Pin</span>
                   </div>
                   <p className="text-slate-400 pl-7 leading-relaxed">
-                    While connected to Wi-Fi at home or cellular LTE at the boat ramp, tap <strong className="text-slate-200">BANK 50-MI MAP</strong> (in the top-left map header or in Settings). LEDGEr downloads satellite tiles covering a 50-mile radius directly into local device storage.
-                  </p>
-                </div>
-
-                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
-                  <div className="flex items-center gap-2 font-bold text-emerald-300 font-mono">
-                    <span className="w-5 h-5 rounded-full bg-emerald-500/20 flex items-center justify-center text-[10px] text-emerald-400 border border-emerald-500/30">2</span>
-                    <span>Smart GPS Check Saves Your Data</span>
-                  </div>
-                  <p className="text-slate-400 pl-7 leading-relaxed">
-                    If you return to the same ramp, LEDGEr calculates your distance to the previous bank. If you're within 1 mile, it displays <strong className="text-emerald-400">MAPS CURRENT (GPS UNCHANGED)</strong>—preventing redundant downloads and saving phone battery.
+                    The headline and accent ring always match the needle&apos;s current pressure band: <strong className="text-sky-300">LOW</strong> (&lt; 29.70), <strong className="text-emerald-300">IDEAL</strong> (29.70–30.15), <strong className="text-amber-300">HIGH</strong> (30.15–30.30), and <strong className="text-rose-300">TOUGH</strong> (&gt; 30.30). The independent arrow next to the number shows the 3-hour trend (<strong className="text-emerald-400">Falling</strong>, <strong className="text-slate-200">Steady</strong>, or <strong className="text-rose-400">Rising</strong>). Tap the center dial to open the full Barometer Guide and pin the <strong className="text-amber-300">gold Launch Pin</strong> reference needle when you put in.
                   </p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
                   <div className="flex items-center gap-2 font-bold text-amber-300 font-mono">
-                    <span className="w-5 h-5 rounded-full bg-amber-500/20 flex items-center justify-center text-[10px] text-amber-400 border border-amber-500/30">3</span>
-                    <span>Towing to a New Ramp</span>
+                    <span className="w-5 h-5 rounded-full bg-amber-500/20 flex items-center justify-center text-[10px] text-amber-400 border border-amber-500/30">2</span>
+                    <span>Top Arch: Live Sun/Moon &amp; Flipping Sunrise–Sunset Horizon</span>
                   </div>
                   <p className="text-slate-400 pl-7 leading-relaxed">
-                    When you trail to a different river pool (&gt; 1 mile away), LEDGEr alerts <strong className="text-amber-300">New GPS Location Detected</strong> with the exact distance moved, offering a 1-tap update for the new 50-mile zone.
+                    Tracks live sky weather and sun/moon transit left-to-right. By day it flows from <strong className="text-amber-200">Sunrise (left)</strong> through blue sky to <strong className="text-orange-300">Sunset (right)</strong>; after sunset it flips automatically to <strong className="text-orange-300">Sunset (left)</strong>, starry night, and upcoming <strong className="text-amber-200">Sunrise (right)</strong>. Tap the arch anytime for the Sun &amp; Lunar Solunar Guide.
                   </p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
-                  <div className="flex items-center gap-2 font-bold text-slate-300 font-mono">
-                    <span className="w-5 h-5 rounded-full bg-slate-800 flex items-center justify-center text-[10px] text-slate-300 border border-slate-700">4</span>
-                    <span>Visual 50-Mile Coverage Ring</span>
+                  <div className="flex items-center gap-2 font-bold text-cyan-300 font-mono">
+                    <span className="w-5 h-5 rounded-full bg-cyan-500/20 flex items-center justify-center text-[10px] text-cyan-400 border border-cyan-500/30">3</span>
+                    <span>Right-Lower Satellite Button: Pre-Bank 50-Mile Offline Map</span>
                   </div>
                   <p className="text-slate-400 pl-7 leading-relaxed">
-                    Toggle <strong className="text-slate-200">Show 50-Mi Ring on Map</strong> in the banking popover to view a cyan circle on your navigation map marking your exact cached safety perimeter.
+                    While on Wi-Fi at home or LTE at the boat ramp, tap the <strong className="text-cyan-300">right-lower curved Satellite Dish button</strong> on the Command Pod (or visit Settings) to cache a 50-mile satellite tile radius locally. If you return within 1 mile of the same ramp, smart GPS checking displays <strong className="text-emerald-400">MAPS CURRENT</strong> to save data; towing &gt; 1 mile away offers a 1-tap refresh. Toggle <strong className="text-slate-200">Show 50-Mi Ring on Map</strong> to see your cached safety perimeter.
                   </p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
-                  <div className="flex items-center gap-2 font-bold text-cyan-400 font-mono">
-                    <span className="w-5 h-5 rounded-full bg-cyan-500/20 flex items-center justify-center text-[10px] text-cyan-400 border border-cyan-500/30">5</span>
-                    <span>Decoupled Map Browsing (Preserves True Boat GPS)</span>
+                  <div className="flex items-center gap-2 font-bold text-emerald-300 font-mono">
+                    <span className="w-5 h-5 rounded-full bg-emerald-500/20 flex items-center justify-center text-[10px] text-emerald-400 border border-emerald-500/30">4</span>
+                    <span>Top Bar RIVER Button: Plain-English Current &amp; Home Waters</span>
                   </div>
                   <p className="text-slate-400 pl-7 leading-relaxed">
-                    Freely drag, explore river bends, and inspect upstream honey holes. Panning the camera will <strong className="text-slate-200">never override your true vessel GPS fix</strong>—your next catch will always stamp your actual boat location, not the map center.
+                    Beside the Command Pod, the live ticker displays Wind, Air &amp; Water Temp, and plain-English USGS river flow. Tap <strong className="text-cyan-300">RIVER</strong> to compare nearby river stations, inspect stage/flow trends, or search by city/zip/station ID to save your permanent <strong className="text-amber-300">Home Waters</strong> gauge.
                   </p>
                 </div>
               </div>
@@ -423,16 +435,16 @@ Answer:
 
               <div className="space-y-2.5 text-xs">
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
-                  <div className="font-bold text-amber-300 font-mono">Thermal Catch Heat Map ("HEAT: ON")</div>
+                  <div className="font-bold text-amber-300 font-mono">Thermal Catch Heat Map (Left-Lower Flame Bezel Button)</div>
                   <p className="text-slate-400 leading-relaxed">
-                    Tap the <strong className="text-amber-400">HEAT</strong> pill in the top-left of the Tactical Map to toggle the live thermal density overlay showing your hottest producing ledges and holes. Tap the sliders icon beside it to customize <strong className="text-white">Coverage</strong> (Norm / Wide / Ultra), <strong className="text-white">Connect Close Spots</strong> (interpolated river corridors), <strong className="text-white">Opacity</strong> (50% / 75% / 100%), and <strong className="text-white">Show Waypoint Pins</strong>.
+                    Tap the <strong className="text-amber-400">left-lower curved Flame button</strong> on the circular Command Pod to toggle the live thermal density overlay and open its controls—adjust <strong className="text-white">Coverage</strong> (Norm / Wide / Ultra), <strong className="text-white">Connect Close Spots</strong> (river corridors), <strong className="text-white">Opacity</strong> (50% / 75% / 100%), and <strong className="text-white">Show Waypoint Pins</strong>.
                   </p>
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1">
-                  <div className="font-bold text-sky-300 font-mono">5 Switchable Map Base Layers &amp; Filters</div>
+                  <div className="font-bold text-sky-300 font-mono">5 Switchable Map Base Layers &amp; Bezel Pin Filters</div>
                   <p className="text-slate-400 leading-relaxed">
-                    Tap the top-right <strong className="text-orange-400">Layers</strong> button to switch between <strong className="text-white">Hybrid Satellite</strong>, <strong className="text-white">Nautical / Street</strong>, <strong className="text-white">Tactical Dark</strong>, <strong className="text-white">Topo Contours</strong>, and <strong className="text-white">ESRI Aerial</strong>. Use the top-left <strong className="text-white">FILTERS</strong> drawer to slice map pins and heat density by species, mode, weight, or date range.
+                    Tap the top-right <strong className="text-orange-400">Layers</strong> button to switch between <strong className="text-white">Hybrid Satellite</strong>, <strong className="text-white">Nautical / Street</strong>, <strong className="text-white">Tactical Dark</strong>, <strong className="text-white">Topo Contours</strong>, and <strong className="text-white">ESRI Aerial</strong>. Tap the <strong className="text-orange-300">bottom-center Funnel button</strong> on the Command Pod to slice map pins and heat density by species, mode, month/year, or proven repeat spots.
                   </p>
                 </div>
 
@@ -601,25 +613,25 @@ Answer:
                   </p>
                 </div>
 
-                {/* 4. River Flow & Barometric Fronts */}
+                {/* 4. River Flow & Barometric Zones */}
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1.5">
                   <div className="flex items-center gap-2 font-bold text-cyan-300 font-mono">
                     <span className="w-5 h-5 rounded-full bg-cyan-500/20 flex items-center justify-center text-[10px] text-cyan-400 border border-cyan-500/30">4</span>
-                    <span>River Flow Bands &amp; Pressure Front Trends</span>
+                    <span>River Flow Bands &amp; Barometric Pressure Zones</span>
                   </div>
                   <p className="text-slate-400 pl-7 leading-relaxed">
-                    Tracks fish activity across river discharge velocity bands and barometric front movements: <strong className="text-emerald-400">Falling Pressure (&lt; 29.85 inHg)</strong> triggers aggressive pre-frontal feeding, while <strong className="text-slate-300">Post-Front High Pressure (&gt; 30.15 inHg)</strong> tightens fish deep into heavy structure.
+                    Correlates catches across river discharge bands and the 4 fixed barometer zones—<strong className="text-sky-300">LOW (&lt; 29.70)</strong>, <strong className="text-emerald-300">IDEAL (29.70–30.15)</strong>, <strong className="text-amber-300">HIGH (30.15–30.30)</strong>, and <strong className="text-rose-300">TOUGH (&gt; 30.30)</strong>—alongside separate <strong className="text-white">Falling / Steady / Rising</strong> 3-hour front trends.
                   </p>
                 </div>
 
-                {/* 5. Trophy Mode Slicing */}
+                {/* 5. Over Time, Proven Spots & Trophy Mode */}
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1.5">
                   <div className="flex items-center gap-2 font-bold text-purple-300 font-mono">
                     <span className="w-5 h-5 rounded-full bg-purple-500/20 flex items-center justify-center text-[10px] text-purple-400 border border-purple-500/30">5</span>
-                    <span>Trophy Mode Filter (Adjustable 10+ / 20+ Lbs)</span>
+                    <span>Over Time, Proven Spots &amp; Trophy Mode</span>
                   </div>
                   <p className="text-slate-400 pl-7 leading-relaxed">
-                    Flip the <strong className="text-purple-400">Trophy Only</strong> switch (defaults to 20+ lbs, adjustable threshold) to strip out smaller numbers. Discover the exact baits, current seams, and depths that produce giant river catfish versus average schoolies.
+                    Use all 4 Pattern Engine tabs: <strong className="text-amber-300">Gameplan</strong> (live setup recommendations), <strong className="text-sky-300">Patterns</strong> (species, rig, bait &amp; Trophy-Only slicing), <strong className="text-emerald-300">Over Time</strong> (trip/month catch timelines with 1-tap map filtering), and <strong className="text-orange-300">Spots</strong> (Proven Spots that automatically group repeat honey holes and let you jump straight to them on the map).
                   </p>
                 </div>
               </div>
@@ -684,10 +696,10 @@ Answer:
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1.5">
                   <div className="flex items-center gap-2 font-bold text-cyan-300 font-mono">
                     <span className="w-5 h-5 rounded-full bg-cyan-500/20 flex items-center justify-center text-[10px] text-cyan-400 border border-cyan-500/30">4</span>
-                    <span>Interactive Top Ticker Guides (Barometer &amp; Moon Phase)</span>
+                    <span>Interactive Barometer, Sky Arch &amp; River Guides</span>
                   </div>
                   <p className="text-slate-400 pl-7 leading-relaxed">
-                    Tap <strong className="text-cyan-300">PRESSURE</strong> in the live top ticker to open the <strong className="text-white">Barometric Pressure Guide &amp; Interactive Barometer Dial</strong>, or tap the <strong className="text-indigo-300">Moon &amp; Bite</strong> indicator to open the <strong className="text-white">Lunar Fishing Master Guide</strong> auto-focused on today&apos;s moon phase.
+                    On the Map, tap the <strong className="text-sky-300">center barometer dial</strong> for the full Barometer Guide &amp; Launch Pin, tap the <strong className="text-amber-300">top sunrise/sunset sky arch</strong> for the Sun &amp; Lunar Guide, and tap <strong className="text-cyan-300">RIVER</strong> in the top bar for plain-English USGS river flow &amp; your saved <strong className="text-white">Home Waters</strong> gauge. (On non-map tabs, compact barometer and moon buttons appear right in the top bar.)
                   </p>
                 </div>
               </div>
@@ -847,13 +859,24 @@ Answer:
                 </div>
               </div>
 
+              {/* Closed Beta Access & Public Demo Notice */}
+              <div className="p-3.5 rounded-xl bg-sky-950/35 border border-sky-500/35 space-y-1 text-xs">
+                <div className="flex items-center gap-2 font-bold text-sky-300 font-mono">
+                  <Compass className="w-4 h-4 text-sky-400 shrink-0" />
+                  <span>Invite-Only Closed Beta &amp; Read-Only Public Demo</span>
+                </div>
+                <p className="text-slate-300 leading-relaxed pl-6">
+                  Full logging and cloud sync require an approved Google account on the beta allowlist (new anglers can submit a 1-tap <strong className="text-white">Request Beta Access</strong> right from the sign-in gate). Anyone can also preview real catches safely using the <strong className="text-orange-300">Read-Only Public Demo</strong> (<code className="text-sky-300">?demo=true</code>) and launch the <strong className="text-sky-300">? TOUR</strong> walkthrough in the header.
+                </p>
+              </div>
+
               {/* Permissions Checklist */}
               <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
                 <span className="font-mono font-bold text-slate-300 block">Required Device Permissions Checklist:</span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-400">
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span><strong className="text-slate-200">Precise Location (GPS):</strong> Must choose "Allow While Using App" with "Precise" toggled ON so coordinates lock within meters.</span>
+                    <span><strong className="text-slate-200">Precise Location (GPS):</strong> Must choose &quot;Allow While Using App&quot; with &quot;Precise&quot; toggled ON so coordinates lock within meters.</span>
                   </div>
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
@@ -890,7 +913,7 @@ Answer:
                     <span>Bank the 50-Mile Safety Radius</span>
                   </div>
                   <p className="text-slate-400 pl-7 leading-relaxed">
-                    While connected to LTE at the ramp, tap <strong className="text-slate-200">BANK 50-MI MAP</strong> (top-left of map or in Settings). Watch the progress bar download satellite and terrain tiles.
+                    While connected to LTE at the ramp, tap the <strong className="text-cyan-300">right-lower curved Satellite Dish button</strong> on the circular Command Pod (or visit Settings) to cache your 50-mile satellite and terrain tile radius.
                   </p>
                   <p className="text-slate-400 pl-7 leading-relaxed">
                     Toggle <strong className="text-slate-200">Show 50-Mi Ring on Map</strong> to see the <strong className="text-cyan-400">cyan dashed 50-mile safety ring</strong>: inside this circle, satellite imagery continues panning and zooming smoothly with <strong>zero cell signal</strong>.
@@ -900,10 +923,10 @@ Answer:
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
                   <div className="flex items-center gap-2 font-bold text-cyan-300 font-mono">
                     <span className="w-5 h-5 rounded-full bg-cyan-500/20 flex items-center justify-center text-[10px] text-cyan-400 border border-cyan-500/30">2</span>
-                    <span>Check Live Ticker Telemetry, Barometer &amp; Moon Guides</span>
+                    <span>Check Command Pod, Launch Pin &amp; Home Waters USGS Gauge</span>
                   </div>
                   <p className="text-slate-400 pl-7 leading-relaxed">
-                    Check the top ticker for real-time USGS river flow (CFS), gage height, wind, air temp, barometric pressure trend, and Solunar status. Tap <strong className="text-cyan-300">PRESSURE</strong> or <strong className="text-indigo-300">MOON</strong> directly in the ticker to test the interactive Barometer Dial and Lunar Fishing Master Guide.
+                    Tap the <strong className="text-sky-300">center barometer dial</strong> to verify your current pressure zone (<strong className="text-white">LOW / IDEAL / HIGH / TOUGH</strong>), rising/falling arrow, and test pinning the gold Launch Pin. Tap the <strong className="text-amber-300">top sky arch</strong> for Sun &amp; Solunar windows, and tap <strong className="text-cyan-300">RIVER</strong> in the top bar to test plain-English flow and save your <strong className="text-white">Home Waters</strong> USGS gauge.
                   </p>
                 </div>
               </div>
@@ -942,14 +965,14 @@ Answer:
                   </ul>
                 </div>
 
-                {/* Heat Map & Pin Relocation */}
+                {/* Heat Map, Bezel Filters & Pin Relocation */}
                 <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
                   <div className="flex items-center gap-2 font-bold text-amber-300 font-mono">
                     <Flame className="w-4 h-4 text-amber-400" />
-                    <span>Catch GPS Heat Map &amp; Pin Relocation Test</span>
+                    <span>Command Pod Heat Map, Filters &amp; Pin Relocation Test</span>
                   </div>
                   <p className="text-slate-300 leading-relaxed">
-                    Toggle <strong className="text-amber-400">HEAT: ON</strong> in the top-left of the map and adjust Coverage, Corridor Connections, and Opacity via the sliders icon.
+                    Tap the <strong className="text-amber-400">left-lower Flame button</strong> on the Command Pod to toggle the thermal Heat Map and adjust Coverage, Corridor Connections, and Opacity—and test the <strong className="text-orange-300">bottom-center Funnel button</strong> to filter pins by species or proven spots.
                   </p>
                   <p className="text-slate-400 leading-relaxed">
                     Open a logged catch and test <strong className="text-orange-400">Move Pin on Map</strong> as well as inline editing for fish identity, tactical setup, field notes, and <strong className="text-emerald-400">Log Another Fish Here</strong>.
@@ -1008,7 +1031,7 @@ Answer:
                     Flip to the back of the card: By default, exact coordinates are printed (<strong className="text-white">📍 HONEY-HOLE GPS: lat°, lon°</strong>).
                   </p>
                   <p className="text-slate-400 leading-relaxed">
-                    Test toggling <strong className="text-amber-400">&quot;Hide&quot;</strong> before sharing to social media. Notice how exact coordinates are instantly masked with <strong className="text-slate-200">&quot;CHATTAHOOCHEE RIVER BASIN (HONEY-HOLE HIDDEN)&quot;</strong> to protect your secret structure.
+                    Test toggling <strong className="text-amber-400">&quot;Hide&quot;</strong> before sharing to social media. Notice how exact coordinates are instantly masked with a general river basin label (<strong className="text-slate-200">&quot;HONEY-HOLE HIDDEN&quot;</strong>) to protect your secret structure.
                   </p>
                 </div>
 
@@ -1194,111 +1217,116 @@ Answer:
               </div>
             </div>
 
-            {/* Google Play Console Data Safety Mapping Guide */}
-            <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-4 shadow-lg">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                  <h3 className="font-bold text-white font-mono text-sm">
-                    Play Console Data Safety Form Cheat-Sheet
-                  </h3>
-                </div>
-                <span className="text-[10px] font-mono font-bold bg-slate-800 text-slate-300 px-2 py-0.5 rounded">
-                  For App Submission
-                </span>
-              </div>
-
-              <div className="space-y-3 text-xs font-mono">
-                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
-                  <div className="font-bold text-emerald-400">1. Does your app collect or share user data?</div>
-                  <p className="text-slate-300 font-sans text-[11px] leading-relaxed">
-                    Select <strong>Yes</strong> (for precise location, catch photos, and optional Google account email/UID used for cross-device cloud sync), and declare: <em>&quot;Data is stored offline-first on device with optional private user-isolated cloud backup for app functionality, and is never sold or shared with third-party data brokers or advertisers.&quot;</em>
-                  </p>
-                </div>
-
-                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
-                  <div className="font-bold text-emerald-400">2. Is all user data collected by your app encrypted in transit?</div>
-                  <p className="text-slate-300 font-sans text-[11px] leading-relaxed">
-                    Select <strong>Yes</strong>. All telemetry requests (USGS, Open-Meteo) and optional Firebase Auth / Firestore / Cloud Storage sync use HTTPS/TLS 1.3 encryption.
-                  </p>
-                </div>
-
-                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
-                  <div className="font-bold text-emerald-400">3. Do you provide a way for users to request data deletion?</div>
-                  <p className="text-slate-300 font-sans text-[11px] leading-relaxed">
-                    Select <strong>Yes</strong>. Users can delete individual catches (removed locally &amp; from cloud sync), wipe all local data via <em>&quot;Clear All Logs&quot;</em> and <em>&quot;Purge Banked Map Tiles&quot;</em>, sign out of Google Cloud, or email the developer for full cloud account deletion.
-                  </p>
-                </div>
-              </div>
-            </div>
-
             {/* Data Ownership & Export */}
             <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2 text-xs">
               <h4 className="font-bold text-white font-mono flex items-center gap-2">
                 <Database className="w-4 h-4 text-sky-400" />
-                <span>Angler Data Portability & Rights</span>
+                <span>Angler Data Portability &amp; Rights</span>
               </h4>
               <p className="text-slate-300 font-sans leading-relaxed">
                 Your fishing logs belong to you. At any moment, you can export your entire database to standard CSV spreadsheet or JSON backup files, or delete all records with a single tap.
               </p>
             </div>
 
-            {/* Google Play Store Graphics Download Section */}
-            <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-4 shadow-lg font-mono">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-                <div className="flex items-center gap-2">
-                  <ExternalLink className="w-4 h-4 text-orange-400" />
-                  <h3 className="font-bold text-white text-sm">
-                    Store Graphics Pack (Direct Download)
-                  </h3>
-                </div>
-                <span className="text-[10px] font-bold bg-orange-500/20 text-orange-300 border border-orange-500/30 px-2 py-0.5 rounded">
-                  Ready for Console
-                </span>
-              </div>
+            {/* Admin-Only Google Play Console Tools (Hidden from regular anglers) */}
+            {isAdmin && (
+              <>
+                {/* Google Play Console Data Safety Mapping Guide */}
+                <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-4 shadow-lg">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                      <h3 className="font-bold text-white font-mono text-sm">
+                        Play Console Data Safety Form Cheat-Sheet
+                      </h3>
+                    </div>
+                    <span className="text-[10px] font-mono font-bold bg-slate-800 text-slate-300 px-2 py-0.5 rounded">
+                      Admin Only
+                    </span>
+                  </div>
 
-              <p className="text-xs text-slate-300 font-sans leading-relaxed">
-                Download the official pre-rendered high-resolution assets generated directly for your Google Play Store listing:
-              </p>
+                  <div className="space-y-3 text-xs font-mono">
+                    <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+                      <div className="font-bold text-emerald-400">1. Does your app collect or share user data?</div>
+                      <p className="text-slate-300 font-sans text-[11px] leading-relaxed">
+                        Select <strong>Yes</strong> (for precise location, catch photos, and optional Google account email/UID used for cross-device cloud sync), and declare: <em>&quot;Data is stored offline-first on device with optional private user-isolated cloud backup for app functionality, and is never sold or shared with third-party data brokers or advertisers.&quot;</em>
+                      </p>
+                    </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* 512x512 Icon */}
-                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <img src="/icon-512.png" alt="512 Icon" className="w-10 h-10 rounded-xl border border-slate-700 object-cover" />
-                    <div>
-                      <div className="font-bold text-white text-xs">App Icon (512×512)</div>
-                      <div className="text-[10px] text-slate-400">32-bit PNG • Transparent</div>
+                    <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+                      <div className="font-bold text-emerald-400">2. Is all user data collected by your app encrypted in transit?</div>
+                      <p className="text-slate-300 font-sans text-[11px] leading-relaxed">
+                        Select <strong>Yes</strong>. All telemetry requests (USGS, Open-Meteo) and optional Firebase Auth / Firestore / Cloud Storage sync use HTTPS/TLS 1.3 encryption.
+                      </p>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+                      <div className="font-bold text-emerald-400">3. Do you provide a way for users to request data deletion?</div>
+                      <p className="text-slate-300 font-sans text-[11px] leading-relaxed">
+                        Select <strong>Yes</strong>. Users can delete individual catches (removed locally &amp; from cloud sync), wipe all local data via <em>&quot;Clear All Logs&quot;</em> and <em>&quot;Purge Banked Map Tiles&quot;</em>, sign out of Google Cloud, or email the developer for full cloud account deletion.
+                      </p>
                     </div>
                   </div>
-                  <a
-                    href="/icon-512.png"
-                    download="ledger-playstore-icon-512.png"
-                    className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-slate-950 font-bold text-xs shadow transition active:scale-95 text-center"
-                  >
-                    Download
-                  </a>
                 </div>
 
-                {/* 1024x500 Feature Graphic */}
-                <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <img src="/feature-graphic.png" alt="Feature Graphic" className="w-14 h-8 rounded-lg border border-slate-700 object-cover" />
-                    <div>
-                      <div className="font-bold text-white text-xs">Feature Graphic (1024×500)</div>
-                      <div className="text-[10px] text-slate-400">Official Store Banner PNG</div>
+                {/* Google Play Store Graphics Download Section */}
+                <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-4 shadow-lg font-mono">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+                    <div className="flex items-center gap-2">
+                      <ExternalLink className="w-4 h-4 text-orange-400" />
+                      <h3 className="font-bold text-white text-sm">
+                        Store Graphics Pack (Direct Download)
+                      </h3>
+                    </div>
+                    <span className="text-[10px] font-bold bg-orange-500/20 text-orange-300 border border-orange-500/30 px-2 py-0.5 rounded">
+                      Admin Only
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-slate-300 font-sans leading-relaxed">
+                    Download the official pre-rendered high-resolution assets generated directly for your Google Play Store listing:
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {/* 512x512 Icon */}
+                    <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <img src="/icon-512.png" alt="512 Icon" className="w-10 h-10 rounded-xl border border-slate-700 object-cover" />
+                        <div>
+                          <div className="font-bold text-white text-xs">App Icon (512×512)</div>
+                          <div className="text-[10px] text-slate-400">32-bit PNG • Transparent</div>
+                        </div>
+                      </div>
+                      <a
+                        href="/icon-512.png"
+                        download="ledger-playstore-icon-512.png"
+                        className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-slate-950 font-bold text-xs shadow transition active:scale-95 text-center"
+                      >
+                        Download
+                      </a>
+                    </div>
+
+                    {/* 1024x500 Feature Graphic */}
+                    <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <img src="/feature-graphic.png" alt="Feature Graphic" className="w-14 h-8 rounded-lg border border-slate-700 object-cover" />
+                        <div>
+                          <div className="font-bold text-white text-xs">Feature Graphic (1024×500)</div>
+                          <div className="text-[10px] text-slate-400">Official Store Banner PNG</div>
+                        </div>
+                      </div>
+                      <a
+                        href="/feature-graphic.png"
+                        download="ledger-playstore-feature-graphic-1024x500.png"
+                        className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-slate-950 font-bold text-xs shadow transition active:scale-95 text-center"
+                      >
+                        Download
+                      </a>
                     </div>
                   </div>
-                  <a
-                    href="/feature-graphic.png"
-                    download="ledger-playstore-feature-graphic-1024x500.png"
-                    className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-slate-950 font-bold text-xs shadow transition active:scale-95 text-center"
-                  >
-                    Download
-                  </a>
                 </div>
-              </div>
-            </div>
+              </>
+            )}
           </div>
         )}
 
@@ -1409,54 +1437,46 @@ Answer:
               </div>
             </div>
 
-            {/* Version 2.7.0 Changelog Highlights */}
+            {/* Version 2.8.0 Changelog Highlights */}
             <div className="p-5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-3 shadow-lg">
               <div className="flex items-center justify-between pb-2 border-b border-slate-800">
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-orange-400" />
-                  <h3 className="font-bold text-white font-mono text-sm">Version 2.7.0 Changelog Highlights</h3>
+                  <h3 className="font-bold text-white font-mono text-sm">Version 2.8.0 Changelog Highlights</h3>
                 </div>
                 <span className="text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded">
-                  Current Release • Precision &amp; Sync
+                  Current Release • Command Pod &amp; Guided Tour
                 </span>
               </div>
 
               <ul className="space-y-2 text-xs text-slate-300 font-sans">
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>Photo EXIF GPS &amp; Timestamp Auto-Detection:</strong> Automatically extracts embedded river GPS coordinates and capture time from uploaded catch photos before compression (with 1-tap relocation offer in Catch Detail).</span>
+                  <span><strong>Circular Marine Command Pod:</strong> Unifies the live analog Barometer Dial, full-bleed Sunrise/Sunset Sky Arch (automatically flipping Day vs Night), and 3 curved bezel controls (Heat Map, Pin Filters, and 50-Mile Offline Banking).</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>Interactive Map Pin Picker &amp; Relocator:</strong> Aim a satellite crosshair to pick exact catch spots while logging (preserving form fields) or relocate existing pins via <em>Move Pin on Map</em>.</span>
+                  <span><strong>Fixed-Band Barometer + Independent Trend Indicator:</strong> Headline status always matches the needle&apos;s current color band (LOW, IDEAL, HIGH, TOUGH) with a separate Rising/Falling/Steady arrow and pinnable gold Launch Pin.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>Full Inline Catch Editing &amp; Repeat Logging:</strong> Edit species, weight, length, boat/bank mode, date/time, tactical setup, field notes, and photos (add, replace, rotate 90°, remove), plus 1-tap <em>Log Another Fish Here</em>.</span>
+                  <span><strong>Plain-English USGS River Flow &amp; Home Waters Picker:</strong> Tap RIVER in the top bar for plain-English river current, water temperature, nearby gauges, and permanent Home Waters gauge search &amp; pinning.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>Live GPS Verification &amp; Stale-GPS Guard:</strong> Displays clear location source badges (CURRENT GPS, MAP SPOT, PHOTO GPS, CUSTOM SPOT) and warns if live GPS hasn&apos;t locked yet so stale coordinates are never silently stamped.</span>
+                  <span><strong>4-Tab Pattern Engine (Gameplan, Patterns, Over Time &amp; Proven Spots):</strong> Adds trip/month catch timelines and automatic Proven Spots repeat honey-hole clustering with 1-tap map jump.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>Google Account Multi-Device Cloud Sync &amp; Storage Upgrade:</strong> Full IndexedDB catch ledger migration, OS Persistent Storage Protection meter, private Firebase Firestore + Cloud Storage photo offloading, and daily quota protection.</span>
+                  <span><strong>Interactive 45-Second Guided Walkthrough &amp; Public Demo Mode:</strong> First-visit Welcome Prompt and multi-tab spotlight tour (replayable anytime via the header <strong>? TOUR</strong> button), plus Invite-Only Closed Beta access &amp; Read-Only Public Demo.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>Catch GPS Thermal Heat Map &amp; 5 Map Base Layers:</strong> Live density overlay with Norm/Wide/Ultra spread, connected river corridors, opacity controls, and Hybrid Satellite / Nautical / Dark / Topo / ESRI views.</span>
+                  <span><strong>Photo EXIF GPS, Map Pin Picker &amp; Full Inline Editing:</strong> Auto-detects embedded photo GPS &amp; capture time, pairs with a live-GPS guard and satellite crosshair picker, and supports full catch editing + <em>Log Another Fish Here</em>.</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>Trophy Card Studio &amp; Showcase Theater:</strong> 100% uncropped aspect-ratio locked photo fit with ambient backdrop, 90° rotation, swipeable Deck Filmstrip, Theater Mode, Gemini AI scouting quotes, and clean 1080×1500 PNG exports via same-origin photo proxy.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>Interactive Barometer &amp; Lunar Master Guides:</strong> Tap Pressure or Moon directly in the live ticker to inspect bite timing dials and phase breakdowns alongside USGS streamflow &amp; Today&apos;s Tactical Gameplan.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  <span><strong>Tactical Pattern Analytics, 50-Mile Map Banking &amp; Android Back Gestures:</strong> Multi-factor rig/bait/flow/pressure matrices, distance-aware offline tile caching, and native Android back-button modal handling.</span>
+                  <span><strong>IndexedDB Offline Storage, Cloud Sync &amp; 3D Trophy Card Studio:</strong> Offline-first IndexedDB + OS Persistent Storage protection, private Google Cloud multi-device sync, and uncropped 1080×1500 2-card PNG exports with AI scouting quotes.</span>
                 </li>
               </ul>
             </div>

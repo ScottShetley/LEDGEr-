@@ -1382,7 +1382,7 @@ export default function App() {
 
           {/* Tactical Version Tag */}
           <div className="font-mono text-[10px] text-slate-500 hidden md:block">
-            v2.7.0-PROD // LEDGEr by BIGGUY_littleboat
+            v2.8.0-PROD // LEDGEr by BIGGUY_littleboat
           </div>
         </footer>
       )}
