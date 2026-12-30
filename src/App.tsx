@@ -54,6 +54,7 @@ import { RiverFlowModal } from './components/RiverFlowModal';
 import { ClosedBetaGate } from './components/ClosedBetaGate';
 import { DemoInterceptModal } from './components/DemoInterceptModal';
 import { BetaRequestModal } from './components/BetaRequestModal';
+import { AppWalkthrough, WalkthroughMode } from './components/AppWalkthrough';
 import { LogoGraphic } from './components/LogoGraphic';
 import { fetchPublicDemoCatches, subscribeToBetaRequests } from './services/firebase';
 import {
@@ -118,6 +119,10 @@ export default function App() {
   const [isMoonModalOpen, setIsMoonModalOpen] = useState(false);
   const [isPressureModalOpen, setIsPressureModalOpen] = useState(false);
   const [isRiverModalOpen, setIsRiverModalOpen] = useState(false);
+
+  // Interactive Welcome Prompt & Guided Spotlight Walkthrough
+  const [walkthroughMode, setWalkthroughMode] = useState<WalkthroughMode>('closed');
+  const walkthroughAutoPromptedRef = useRef<string | null>(null);
 
   // Tactical Map Bezel Command Controls (Heat Map, Filters Drawer, 50-Mile Offline Bank)
   const [showHeatMap, setShowHeatMap] = useState<boolean>(() => {
@@ -226,6 +231,12 @@ export default function App() {
         return;
       }
 
+      // 0b. If guided walkthrough or welcome prompt is open, dismiss it cleanly
+      if (walkthroughMode !== 'closed') {
+        setWalkthroughMode('closed');
+        return;
+      }
+
       // 1. If any modal is open, close it cleanly
       if (
         isCatchModalOpen ||
@@ -263,6 +274,7 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [
     mapLocationPicker,
+    walkthroughMode,
     isCatchModalOpen,
     selectedCatch,
     trophyCardCatch,
@@ -274,6 +286,68 @@ export default function App() {
     betaRequestModalState.isOpen,
     activeView,
   ]);
+
+  const markWalkthroughSeen = useCallback(
+    (demo: boolean) => {
+      try {
+        if (demo) {
+          sessionStorage.setItem('bglb_demo_tour_seen_v1', '1');
+        } else {
+          localStorage.setItem('bglb_app_tour_seen_v1', '1');
+        }
+      } catch {
+        // Ignore storage errors in private browsing
+      }
+    },
+    []
+  );
+
+  const handleStartWalkthroughTour = useCallback(() => {
+    // Close floating map drawers so spotlight targets are unobstructed
+    setShowFilterDrawer(false);
+    setShowHeatMapSettings(false);
+    setShowOfflineMapCard(false);
+    setActiveView('map');
+    setWalkthroughMode('tour');
+  }, []);
+
+  const handleCloseWalkthrough = useCallback(
+    (markCompleted: boolean) => {
+      setWalkthroughMode('closed');
+      if (markCompleted) {
+        markWalkthroughSeen(isDemoMode);
+      }
+    },
+    [isDemoMode, markWalkthroughSeen]
+  );
+
+  // Show a non-intrusive Welcome Prompt once on first visit (Demo visitors & newly signed-in users)
+  useEffect(() => {
+    const isAppReadyForTour =
+      (isDemoMode && !isDemoLoading) || (!isDemoMode && authReady && isAuthorizedBetaUser);
+    if (!isAppReadyForTour) return;
+
+    const contextKey = isDemoMode ? 'demo' : `user:${authUser?.uid || 'auth'}`;
+    if (walkthroughAutoPromptedRef.current === contextKey) return;
+    walkthroughAutoPromptedRef.current = contextKey;
+
+    let alreadySeen = false;
+    try {
+      alreadySeen = isDemoMode
+        ? sessionStorage.getItem('bglb_demo_tour_seen_v1') === '1'
+        : localStorage.getItem('bglb_app_tour_seen_v1') === '1';
+    } catch {
+      alreadySeen = false;
+    }
+
+    if (alreadySeen) return;
+
+    const timer = window.setTimeout(() => {
+      setWalkthroughMode((prev) => (prev === 'closed' ? 'welcome' : prev));
+    }, 650);
+
+    return () => window.clearTimeout(timer);
+  }, [isDemoMode, isDemoLoading, authReady, isAuthorizedBetaUser, authUser?.uid]);
 
   // Subscribe to Firebase Auth & Closed Beta Allowlist state
   useEffect(() => {
@@ -1080,6 +1154,7 @@ export default function App() {
         onDemoIntercept={setDemoInterceptAction}
         onOpenBetaSignIn={() => setDemoInterceptAction('Beta Tester Sign In')}
         onOpenBetaRequest={() => setBetaRequestModalState({ isOpen: true, initialEmail: null })}
+        onStartTour={handleStartWalkthroughTour}
         pendingBetaRequestCount={pendingBetaRequestCount}
       />
 
@@ -1255,6 +1330,7 @@ export default function App() {
               onOpenBetaRequest={(prefill) =>
                 setBetaRequestModalState({ isOpen: true, initialEmail: prefill || null })
               }
+              onStartTour={handleStartWalkthroughTour}
             />
           </div>
         )}
@@ -1514,6 +1590,18 @@ export default function App() {
           }}
         />
       )}
+
+      {/* Interactive First-Visit Welcome Prompt & Guided Multi-Tab Walkthrough */}
+      <AppWalkthrough
+        mode={walkthroughMode}
+        isDemoMode={isDemoMode}
+        activeView={activeView}
+        onChangeView={setActiveView}
+        onStartTour={handleStartWalkthroughTour}
+        onClose={handleCloseWalkthrough}
+        onOpenBetaRequest={() => setBetaRequestModalState({ isOpen: true, initialEmail: null })}
+        onOpenRiverGuide={() => setIsRiverModalOpen(true)}
+      />
     </div>
   );
 }

@@ -267,7 +267,10 @@ export const LiveTicker: React.FC<LiveTickerProps> = ({
       >
         {showFullCommandPod && mapBezelControls ? (
           <div className="relative w-[138px] sm:w-[172px] h-full shrink-0 flex items-start justify-center">
-            <div className="absolute top-[1px] left-0 w-[138px] h-[138px] sm:w-[172px] sm:h-[172px] rounded-full">
+            <div
+              id="barometer-command-pod-circle"
+              className="absolute top-[1px] left-0 w-[138px] h-[138px] sm:w-[172px] sm:h-[172px] rounded-full"
+            >
               {/* Seamless top bridge blending the circular collar into the dark slate info bar */}
               <div className="pointer-events-none absolute -top-[1px] left-[16px] right-[16px] h-[40px] bg-slate-900 rounded-t-full" />
               <BarometerCommandBezel

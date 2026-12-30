@@ -10,6 +10,7 @@ import {
   Smartphone,
   Lock,
   Mail,
+  HelpCircle,
 } from 'lucide-react';
 import { LiveGpsState } from '../types';
 import { LogoGraphic } from './LogoGraphic';
@@ -30,6 +31,7 @@ interface HeaderProps {
   onDemoIntercept?: (action: string) => void;
   onOpenBetaSignIn?: () => void;
   onOpenBetaRequest?: () => void;
+  onStartTour?: () => void;
   pendingBetaRequestCount?: number;
 }
 
@@ -47,6 +49,7 @@ export const Header: React.FC<HeaderProps> = ({
   onDemoIntercept,
   onOpenBetaSignIn,
   onOpenBetaRequest,
+  onStartTour,
   pendingBetaRequestCount = 0,
 }) => {
   const navRef = useRef<HTMLElement>(null);
@@ -221,6 +224,21 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Smartphone className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">INSTALL</span>
+            </button>
+          )}
+
+          {/* Guided App Tour Button (?) */}
+          {onStartTour && (
+            <button
+              type="button"
+              id="header-tour-btn"
+              onClick={onStartTour}
+              title="Take 45-second guided app tour"
+              aria-label="Take guided app tour"
+              className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 hover:border-sky-400/50 text-sky-300 hover:text-white text-[11px] sm:text-xs font-bold transition shadow-sm cursor-pointer active:scale-95 shrink-0"
+            >
+              <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden md:inline">TOUR</span>
             </button>
           )}
 

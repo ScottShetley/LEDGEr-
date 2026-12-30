@@ -35,6 +35,7 @@ import {
   ShieldAlert,
   Globe,
   Lock,
+  HelpCircle,
 } from 'lucide-react';
 import { CatchLog, LiveGpsState, BankedMapInfo, BankingProgress } from '../types';
 import { exportCatchesToCsv, exportCatchesToJson } from '../utils/storage';
@@ -75,6 +76,7 @@ interface SettingsViewProps {
   isDemoMode?: boolean;
   onDemoIntercept?: (action: string) => void;
   onOpenBetaRequest?: (prefillEmail?: string | null) => void;
+  onStartTour?: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -89,6 +91,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   isDemoMode = false,
   onDemoIntercept,
   onOpenBetaRequest,
+  onStartTour,
 }) => {
   const jsonImportRef = useRef<HTMLInputElement>(null);
   const [importStatus, setImportStatus] = useState<string | null>(null);
@@ -411,6 +414,18 @@ Answer:
             >
               <ArrowLeft className="w-4 h-4 text-sky-400" />
               <span>Back to Map</span>
+            </button>
+          )}
+
+          {onStartTour && (
+            <button
+              type="button"
+              id="btn-replay-tour-settings"
+              onClick={onStartTour}
+              className="flex items-center space-x-1.5 px-3.5 sm:px-4 py-2 bg-slate-800 hover:bg-slate-700 text-sky-300 hover:text-white font-bold text-xs rounded-xl shadow-lg border border-sky-500/40 hover:border-sky-400 transition-transform active:scale-95 cursor-pointer shrink-0"
+            >
+              <HelpCircle className="w-4 h-4 text-sky-400" />
+              <span>Guided Tour</span>
             </button>
           )}
 

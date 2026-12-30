@@ -765,7 +765,7 @@ export const LogTable: React.FC<LogTableProps> = ({
     <div id="catch-log-history" className="max-w-7xl mx-auto p-1 sm:p-2 space-y-4 text-slate-100 font-sans pb-16">
       
       {/* Header & Export Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl">
+      <div id="logbook-header-card" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl">
         <div>
           <div className="flex items-center gap-2 text-sky-400 font-mono text-xs font-bold uppercase tracking-wider mb-1">
             <FileText className="w-4 h-4" />

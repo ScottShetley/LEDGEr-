@@ -401,7 +401,7 @@ export const PatternInsights: React.FC<PatternInsightsProps> = ({
     <div id="pattern-insights-view" className="max-w-6xl mx-auto p-3 sm:p-6 space-y-6 text-slate-100 font-sans">
       
       {/* Top Primary Navigation: Gameplan vs. Patterns vs. Over Time vs. Spots */}
-      <div className="grid grid-cols-4 gap-1 sm:gap-2 p-1.5 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl font-mono text-[10px] sm:text-xs">
+      <div id="pattern-engine-subnav" className="grid grid-cols-4 gap-1 sm:gap-2 p-1.5 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl font-mono text-[10px] sm:text-xs">
         <button
           onClick={() => setMainView('gameplan')}
           className={`flex items-center justify-center gap-1 sm:gap-2 py-2.5 sm:py-3 px-1.5 sm:px-3 rounded-xl font-extrabold transition-all cursor-pointer ${
